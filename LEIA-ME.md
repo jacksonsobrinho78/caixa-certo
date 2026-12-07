@@ -2,6 +2,18 @@
 
 É o protótipo da Thakuma transformado em produto. Cada lanchonete cria a própria conta, e os dados de uma não aparecem para outra.
 
+## Endereços (montado em 07/12/2026)
+
+- **App:** https://jacksonsobrinho78.github.io/caixa-certo/ (demonstração: o mesmo endereço com `?demo` no final).
+- **Supabase:** projeto `caixa-certo` (id `xtjzvgfsmlgqsvhmcgla`, região São Paulo), dentro da organização Chama o Parça.
+- **Código:** https://github.com/jacksonsobrinho78/caixa-certo.
+
+**Para publicar uma mudança no app**, rode na pasta do projeto:
+
+```
+git add -A; git commit -m "mudança"; git push; git subtree push --prefix app origin gh-pages
+```
+
 ## O que tem na pasta
 
 | Pasta / arquivo | Para que serve |
