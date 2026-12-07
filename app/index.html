@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Caixa Certo</title>
+<meta name="description" content="Gestão simples para lanchonete: fale ou fotografe o que vendeu e gastou e veja lucro, margem, motoboy e fechamento de caixa.">
+<meta name="theme-color" content="#d62828">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icone.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16100c);--card:light-dark(#fff6e3,#241a13);--ink:light-dark(#24170f,#f8ede0);--mut:light-dark(#7a6555,#bba691);--line:light-dark(#efdcbf,#3b2c21);--red:#d62828;--mus:#f4b000;--brn:light-dark(#5b3a24,#c79a74);--ok:light-dark(#1d7a3e,#5fd18a)}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Lilita One",Archivo,sans-serif;font-weight:400;line-height:1.05;margin:0;text-wrap:balance}
+h2{font-size:24px;margin-bottom:12px}
+.band{padding:clamp(18px,3vw,36px) max(4vw,14px)}.wrap{max-width:1100px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;border-radius:12px;border:0;padding:0 16px;font-weight:800;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--mus);outline-offset:2px}
+input,select,textarea{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 10px;width:100%}
+.pri{background:var(--red);color:#fff}.sec{background:var(--mus);color:#24170f}.gho{background:transparent;border:1px solid var(--line)}
+.mut{color:var(--mut);font-size:14px}.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+.func .so-dono{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* entrada */
+.ent{min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--red)}
+.ent .card{width:min(100%,420px);display:grid;gap:12px;background:var(--bg)}
+.ent h1{font-size:40px;color:var(--red)}
+.ent .lk{background:none;color:var(--ink);text-decoration:underline;font-weight:600;padding:0;min-height:36px}
+#lgAviso,#ljAviso{min-height:1.5em;font-weight:600}
+
+/* topo */
+.top{background:var(--red);color:#fff;padding-bottom:22px}
+.top h1{font-size:clamp(34px,7vw,52px)}
+.top p{margin:4px 0 14px;opacity:.9}
+.tl{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.tl button{background:rgba(255,255,255,.16);color:#fff;min-height:40px;flex:none}
+.faixa{background:var(--mus);color:#24170f;font-weight:700;font-size:14px;padding:6px max(4vw,14px);text-align:center}
+.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.tabs button{background:rgba(255,255,255,.16);color:#fff;min-height:40px}
+.tabs button[aria-pressed=true]{background:var(--mus);color:#24170f}
+.vw{display:flex;gap:4px;margin:0 0 14px;border-bottom:2px solid rgba(255,255,255,.3)}
+.vw a{color:#fff;text-decoration:none;font-weight:800;padding:10px 16px;min-height:44px;border-radius:10px 10px 0 0;opacity:.8}
+.vw a[aria-current=page]{background:var(--bg);color:var(--red);opacity:1}
+
+/* lançador */
+.lan{display:grid;gap:12px;border-top:6px solid var(--mus)}
+.lan textarea{min-height:96px;resize:vertical}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 140px}
+#mic,.micb{flex:0 0 auto!important;display:flex;align-items:center;gap:8px;background:var(--red);color:#fff;min-height:56px;padding:0 22px;border-radius:999px;font-size:18px}
+.micb{background:#24170f}.micb svg,#mic svg,.camb svg{width:22px;height:22px}
+#mic.on,.micb.on{background:#24170f;box-shadow:0 0 0 6px rgba(214,40,40,.35);animation:pul 1.2s infinite}
+@keyframes pul{50%{box-shadow:0 0 0 12px rgba(214,40,40,.12)}}
+.camb{flex:0 0 auto!important;display:flex;align-items:center;gap:8px;background:var(--mus);color:#24170f;min-height:56px;padding:0 22px;border-radius:999px;font-size:18px;font-weight:800;cursor:pointer;position:relative}
+.camb.peq{min-height:44px;font-size:16px;padding:0 16px}
+.camb input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.camb:focus-within{outline:3px solid var(--red);outline-offset:2px}
+#thumb{max-width:160px;max-height:160px;border-radius:10px;border:1px solid var(--line);object-fit:cover}
+#part{color:var(--mut);font-style:italic;min-height:1.5em}
+#msg{font-weight:600;min-height:1.5em}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:13px;color:var(--mut);font-weight:600}
+.pv input{min-height:40px;padding:6px 8px}.pv .q{width:70px}.pv .p{width:96px}
+.x{background:transparent;color:var(--mut);min-height:40px;padding:0 10px}
+.tot{font-family:"Lilita One";font-size:28px}
+.novo{font-size:12px;background:var(--mus);color:#24170f;border-radius:6px;padding:1px 6px;margin-left:4px;white-space:nowrap}
+
+/* placar */
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.k{border-radius:16px;padding:14px 16px;background:var(--card);border:1px solid var(--line)}
+.k b{display:block;font-family:"Lilita One";font-weight:400;font-size:clamp(26px,5vw,38px);line-height:1.1;white-space:nowrap}
+.k.lu{background:#24170f;color:#fff;border-color:#24170f}.k.lu .mut{color:#e4cdb5}
+
+/* fechamento */
+.fc{border-top:6px solid var(--brn)}.fc label{display:block;font-size:14px}.fc label input{margin-top:4px}
+.fst{font-family:"Lilita One";font-size:clamp(22px,4vw,28px);margin:12px 0;padding:10px 14px;border-radius:12px}
+.fst:empty{display:none}.fst.ok{background:light-dark(#e3f5e9,#163322);color:var(--ok)}
+.fst.so{background:light-dark(#fff3cc,#3a2e0a);color:light-dark(#7a5a00,#f4d06f)}.fst.fa{background:light-dark(#fde2e2,#3d1515);color:light-dark(#b3261e,#ff9a8f)}
+
+/* gráficos */
+.ch{display:flex;align-items:flex-end;gap:3px;height:200px;padding-top:8px;border-bottom:2px solid var(--ink)}
+.col{flex:1 1 0;display:flex;flex-direction:column;align-items:center;height:100%}
+.bars{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px}
+.bars i{display:block;width:45%;max-width:18px;border-radius:4px 4px 0 0;min-height:1px}
+.bf{background:var(--red)}.bg{background:var(--brn)}
+.col span{font-size:12px;color:var(--mut);height:18px;margin-top:4px}
+.leg{display:flex;gap:16px;font-size:14px;margin-top:10px;flex-wrap:wrap}.leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.g2{display:grid;gap:16px}@media(min-width:900px){.g2{grid-template-columns:1fr 1fr}}
+.br{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin-bottom:12px}
+.br .m{grid-column:1/-1;height:10px;border-radius:6px;background:var(--line);overflow:hidden}.br .m i{display:block;height:100%;background:var(--red)}
+.pie{display:flex;gap:18px;align-items:center;flex-wrap:wrap}.pie svg{width:150px;height:150px;flex:none}
+.lg{flex:1 1 190px}.lg div{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
+.lg i{width:12px;height:12px;border-radius:3px}.lg small{color:var(--mut)}
+
+/* listas, cardápio */
+.hl li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.hl ul{list-style:none;margin:0;padding:0}.hl small{color:var(--mut);display:block}
+.del{background:transparent;border:1px solid var(--line);min-height:40px;padding:0 12px;font-weight:600}
+.del.arm{background:var(--red);color:#fff;border-color:var(--red)}
+.mn td input,.mn td select{min-height:40px;padding:6px 8px}.ml{display:none;font-size:13px;color:var(--mut)}
+@media(max-width:600px){.mn thead{display:none}.mn tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 48px;gap:6px;padding:10px 0;border-bottom:1px solid var(--line);align-items:end}
+.mn td{border:0;padding:0}.mn td:first-child,.mn td:nth-child(2){grid-column:1/-1}.mn td input{width:100%!important}.ml{display:block}}
+.mg td,.mg th{white-space:nowrap}.mg td:first-child{white-space:normal;min-width:120px}
+.bx{font-size:12px;border-radius:6px;padding:1px 6px;margin-left:4px;background:var(--red);color:#fff}
+.bo{color:var(--ok);font-weight:800}
+
+/* motoboy */
+.mo{display:grid;gap:16px}@media(min-width:900px){.mo{grid-template-columns:1.2fr 1fr}}
+.mtop{border-top:6px solid var(--red)}
+.bai{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.bai small{display:block;color:var(--mut)}
+.stp{display:flex;align-items:center;gap:6px}
+.stp button{width:48px;min-height:48px;padding:0;font-size:24px;background:var(--mus);color:#24170f}
+.stp button.mn{background:var(--line);color:var(--ink)}
+.stp b{min-width:2.2em;text-align:center;font-size:22px;font-variant-numeric:tabular-nums}
+.big{font-family:"Lilita One";font-size:clamp(34px,7vw,48px);line-height:1.05;white-space:nowrap}
+.msgb{white-space:pre-wrap;background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:12px;font-size:15px;margin:10px 0}
+.wa{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;padding:0 16px;font-weight:800;background:#1f9d55;color:#fff;text-decoration:none}
+.saldo{background:#24170f;color:#fff;border-color:#24170f}.saldo .mut{color:#e4cdb5}
+.lst{list-style:none;margin:0;padding:0}.lst li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.lst li small{display:block;color:var(--mut)}
+.tb td input{min-height:40px;padding:6px 8px}
+</style></head><body>
+
+<!-- ========== ENTRAR ========== -->
+<div id="telaLogin" class="ent" hidden>
+  <form class="card" id="lgForm" novalidate>
+    <h1 class="nomeProd">Caixa Certo</h1>
+    <p class="mut" style="margin:0">Fale ou fotografe o que vendeu e gastou. O app soma e mostra o lucro do dia.</p>
+    <div id="lgCampos" style="display:grid;gap:12px">
+      <label>E-mail<input id="lgEmail" type="email" autocomplete="email" required></label>
+      <label>Senha<input id="lgSenha" type="password" autocomplete="current-password" minlength="6" required></label>
+      <div class="row"><button class="pri" id="lgEntrar" type="submit">Entrar</button><button class="gho" id="lgCriar" type="submit">Criar conta</button></div>
+      <button class="lk" id="lgEsqueci" type="button">Esqueci a senha</button>
+    </div>
+    <div id="lgAviso" role="status"></div>
+    <hr style="border:0;border-top:1px solid var(--line);width:100%">
+    <button class="sec" id="lgDemo" type="button">Ver demonstração com dados de exemplo</button>
+  </form>
+</div>
+
+<!-- ========== CRIAR LANCHONETE ========== -->
+<div id="telaLoja" class="ent" hidden>
+  <form class="card" id="ljForm">
+    <h1>Bem-vindo!</h1>
+    <p style="margin:0">Qual o nome da sua lanchonete?</p>
+    <input id="ljNome" maxlength="80" placeholder="Ex.: Lanches do Zé" required>
+    <button class="pri" type="submit">Começar 30 dias grátis</button>
+    <div id="ljAviso" role="status"></div>
+    <button class="lk sair" type="button">Sair</button>
+  </form>
+</div>
+
+<!-- ========== APP ========== -->
+<div id="app" hidden>
+<div class="faixa" id="faixa" hidden></div>
+<header class="band top"><div class="wrap">
+  <div class="tl"><h1 id="nomeLoja">Minha lanchonete</h1><button class="sair" type="button">Sair</button></div>
+  <p id="hojeTxt">Caixa da lanchonete</p>
+  <nav class="vw" aria-label="Seções"><a href="#caixa" id="lkC" aria-current="page">Caixa</a><a href="#motoboy" id="lkM" class="so-dono">Motoboy</a></nav>
+  <div class="tabs" id="tabs">
+    <button data-p="hoje" aria-pressed="true">Hoje</button>
+    <button data-p="7d" aria-pressed="false">7 dias</button>
+    <button data-p="mes" aria-pressed="false">Este mês</button>
+    <button data-p="ant" aria-pressed="false">Mês passado</button>
+  </div>
+</div></header>
+
+<div id="vCaixa">
+<section class="band"><div class="wrap">
+  <div class="card lan">
+    <h2 style="margin:0">Lançar vendas e despesas</h2>
+    <div class="row">
+      <button id="mic" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9h-2z"/></svg><span id="micL">Falar</span></button>
+      <label id="cam" class="camb" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg><span>Foto do papel</span><input type="file" id="foto" accept="image/*" capture="environment"></label>
+      <input type="date" id="dt" aria-label="Data do lançamento">
+    </div>
+    <img id="thumb" alt="Foto do papel enviada" hidden>
+    <textarea id="txt" placeholder="Ex.: vendi 25 x-burguer, 12 x-salada, 30 refrigerante lata e 8 porções de batata. Paguei a funcionária 100."></textarea>
+    <div id="part"></div>
+    <p class="mut" style="margin:0">No celular, você também pode tocar no microfone do teclado e falar dentro da caixa.</p>
+    <div class="row"><button class="pri" id="interp">Somar e conferir</button><button class="gho" id="limpar">Limpar</button></div>
+    <div id="msg" role="status"></div>
+    <div id="prev" class="pv"></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap"><div class="kp" id="kpis"></div></div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap g2">
+  <div class="card fc"><h2>Fechamento do caixa</h2>
+    <div class="row"><label>Dia<input type="date" id="fDt"></label><label>Fundo de troco (R$)<input id="fTr" type="number" step="0.01" inputmode="decimal"></label></div>
+    <div class="row" style="margin-top:8px"><label>Dinheiro contado na gaveta<input id="fDi" type="number" step="0.01" inputmode="decimal" placeholder="tudo, com o troco"></label>
+      <label>Pago com dinheiro do caixa<input id="fSa" type="number" step="0.01" inputmode="decimal" placeholder="ex.: motoboy, compras"></label></div>
+    <div class="row" style="margin-top:8px"><label>Pix<input id="fPx" type="number" step="0.01" inputmode="decimal"></label><label>Cartão<input id="fCa" type="number" step="0.01" inputmode="decimal"></label><label>iFood<input id="fIf" type="number" step="0.01" inputmode="decimal"></label></div>
+    <table style="margin-top:12px"><tbody id="fRes"></tbody></table>
+    <div id="fSt" class="fst" role="status"></div>
+    <div class="row"><button class="pri" id="fSal" style="flex:0 0 auto">Salvar fechamento</button><span class="mut" id="fMsg"></span></div>
+  </div>
+  <div class="card"><h2>Como os clientes pagam</h2><div id="fPie"></div>
+    <p class="mut">Soma dos fechamentos salvos no período escolhido lá em cima.</p></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap g2">
+  <div class="card"><h2>Movimento por dia</h2><div class="ch" id="chart"></div>
+    <div class="leg"><span><i style="background:var(--red)"></i>Vendas</span><span class="so-dono"><i style="background:var(--brn)"></i>Despesas</span><span class="mut" id="best"></span></div></div>
+  <div class="card"><h2>Vendas por tipo</h2><div id="cats"></div></div>
+  <div class="card"><h2>Mais vendidos</h2><div id="topp"></div></div>
+  <div class="card so-dono"><h2>Despesas</h2><div id="desp"></div>
+    <div class="row" style="margin-top:8px">
+      <input id="fTipo" list="dlTipos" placeholder="Categoria (ex.: Embalagens)" aria-label="Categoria da despesa"><datalist id="dlTipos"></datalist>
+      <input id="fDesc" placeholder="Descrição (ex.: João)" aria-label="Descrição da despesa">
+      <input id="fVal" type="number" inputmode="decimal" step="0.01" placeholder="Valor R$" aria-label="Valor da despesa">
+      <button class="sec" id="fAdd" style="flex:0 0 auto">Adicionar</button>
+    </div></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap g2">
+  <div class="card hl"><h2>Lançamentos do período</h2><ul id="hist"></ul></div>
+  <div style="display:grid;gap:16px;align-content:start">
+    <div class="card mn so-dono"><h2>Cardápio e preços</h2>
+      <p class="mut" style="margin-top:0">É daqui que sai o preço de cada item na soma. Ajuste à vontade.</p>
+      <div class="scroll"><table><thead><tr><th>Item</th><th>Tipo</th><th>Preço</th><th>Custo</th><th></th></tr></thead><tbody id="menu"></tbody></table></div>
+      <p class="mut">Custo = quanto você gasta para fazer 1 unidade (pão, carne, queijo, embalagem…).</p>
+      <div class="row"><button class="sec" id="addM" style="flex:0 0 auto">+ Novo item</button>
+        <label id="mFotoL" class="camb peq" hidden>Ler cardápio de uma foto<input type="file" id="mFoto" accept="image/*"></label></div>
+      <p class="mut" id="mFotoMsg" role="status"></p></div>
+    <div class="card hl so-dono"><h2>Funcionários</h2>
+      <p class="mut" style="margin-top:0">Quem recebe por dia. "Trabalhou" lança a diária na data escolhida lá em cima.</p>
+      <ul id="eqL"></ul>
+      <div class="row" style="margin-top:10px"><input id="eqN" placeholder="Nome" aria-label="Nome do funcionário"><input id="eqD" type="number" step="0.01" inputmode="decimal" placeholder="Diária R$" aria-label="Diária"><button class="sec" id="eqAdd" style="flex:0 0 auto">Adicionar</button></div>
+      <p class="mut" id="eqMsg" role="status"></p></div>
+    <div class="card hl so-dono"><h2>Acesso de funcionários</h2>
+      <p class="mut" style="margin-top:0">Quem tem acesso lança vendas e fecha o caixa, mas <b>não vê</b> custos, despesas, lucro, diárias nem o motoboy.</p>
+      <ul id="acL"></ul>
+      <div class="row" style="margin-top:10px"><input id="acE" type="email" placeholder="E-mail do funcionário" aria-label="E-mail do funcionário"><button class="sec" id="acAdd" style="flex:0 0 auto">Dar acesso</button></div>
+      <p class="mut" id="acMsg" role="status">Depois, peça para a pessoa abrir o app e tocar em "Criar conta" com esse mesmo e-mail.</p></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="card mg so-dono"><h2>Margem e preço sugerido</h2>
+    <div class="row" style="margin-bottom:10px"><label style="flex:0 1 240px">Margem que você quer (%)<input id="meta" type="number" min="1" max="95" step="1" inputmode="numeric"></label>
+      <p class="mut" id="mgRes" style="flex:1 1 260px;margin:0"></p></div>
+    <div class="scroll"><table><thead><tr><th>Item</th><th class="num">Preço</th><th class="num">Custo</th><th class="num">Margem</th><th class="num">Sugerido</th><th class="num">Vendidos</th><th class="num">Lucro bruto</th></tr></thead><tbody id="mgT"></tbody></table></div>
+    <p class="mut">Sugerido = custo ÷ (1 − margem desejada), arredondado para cima em R$ 0,50. Considere também o preço da concorrência antes de mudar.</p>
+  </div>
+</div></section>
+</div>
+
+<div id="vMoto" hidden>
+<section class="band"><div class="wrap mo">
+  <div class="card mtop">
+    <h2>Dia do motoboy</h2>
+    <div class="row"><input type="date" id="mdt" aria-label="Dia"><span class="mut" id="mst" role="status" style="flex:0 1 auto"></span></div>
+    <div style="display:grid;gap:10px;margin-top:12px">
+      <textarea id="mTxt" style="min-height:84px" placeholder="Escreva ou fale o dia: Centro 5, Bairro Norte 3, fora 2, iFood 64"></textarea>
+      <div id="mPart" class="mut"></div>
+      <div class="row"><button id="mMic" class="micb" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9h-2z"/></svg><span>Falar</span></button><button class="pri" id="mCalc">Calcular</button></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Diária (fixo)<input id="mDia" type="number" step="0.01" inputmode="decimal"></label>
+      <label>Taxa iFood do dia (R$)<input id="mIf" type="number" step="0.01" inputmode="decimal" placeholder="0,00"></label>
+    </div>
+    <p class="mut" style="margin:12px 0 0">Entregas avulsas (app e WhatsApp) — confira ou ajuste no + e −:</p>
+    <div id="mBai"></div>
+    <label style="display:block;margin-top:10px">Observação<input id="mObs" placeholder="Ex.: saiu mais cedo"></label>
+    <table style="margin-top:14px"><tbody>
+      <tr><td>Diária + avulsas<small class="mut" id="mDet" style="display:block"></small></td><td class="num"><b id="mFix">R$ 0,00</b></td></tr>
+      <tr><td>iFood</td><td class="num"><b id="mIfT">R$ 0,00</b></td></tr>
+      <tr><td><b>Total do dia</b></td><td class="num"><span class="big" id="mTot">R$ 0,00</span></td></tr>
+    </tbody></table>
+  </div>
+  <div style="display:grid;gap:16px;align-content:start">
+    <div class="card saldo">
+      <span class="mut">A pagar ao motoboy agora</span>
+      <div class="big" id="mSal">R$ 0,00</div>
+      <span class="mut" id="mQz" style="display:block;margin:4px 0"></span>
+      <span class="mut" id="mUlt"></span>
+    </div>
+    <div class="card">
+      <h2>Mensagem do dia</h2>
+      <div class="msgb" id="mMsg"></div>
+      <div class="row"><button class="sec" id="mCop">Copiar</button><a class="wa" id="mWa" href="https://wa.me/" target="_blank" rel="noopener">Enviar no WhatsApp</a></div>
+    </div>
+    <div class="card">
+      <h2>Registrar pagamento</h2>
+      <div class="row">
+        <input id="pVal" type="number" step="0.01" inputmode="decimal" placeholder="Valor pago R$" aria-label="Valor pago">
+        <input id="pDt" type="date" aria-label="Data do pagamento">
+      </div>
+      <input id="pObs" placeholder="Obs. (ex.: quinzena, adiantamento)" style="margin-top:10px" aria-label="Observação do pagamento">
+      <div class="row" style="margin-top:10px"><button class="gho" id="pTudo">Pagar tudo</button><button class="pri" id="pAdd">Registrar</button></div>
+    </div>
+  </div>
+</div></section>
+<section class="band" style="padding-top:0"><div class="wrap g2">
+  <div class="card"><h2>Desde o último pagamento</h2><ul class="lst" id="mDias"></ul>
+    <h2 style="margin-top:20px">Pagamentos feitos</h2><ul class="lst" id="mPags"></ul></div>
+  <div class="card tb"><h2>Tabela de bairros</h2>
+    <p class="mut" style="margin-top:0">Mudar a tabela vale daqui pra frente; dias já lançados guardam a taxa da época.</p>
+    <label>Diária padrão (R$)<input id="cDia" type="number" step="0.01" inputmode="decimal"></label>
+    <table style="margin-top:10px"><thead><tr><th>Bairro</th><th>Taxa R$</th><th></th></tr></thead><tbody id="cBai"></tbody></table>
+    <div class="row" style="margin-top:10px"><button class="gho" id="cAdd">+ Bairro</button><button class="sec" id="cSal">Salvar tabela</button></div>
+  </div>
+</div></section>
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="dados.js"></script>
+<script src="app.js"></script>
+</body></html>
