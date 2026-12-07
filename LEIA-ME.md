@@ -1,4 +1,4 @@
-# Caixa Certo (nome provisório) — sistema de gestão para lanchonetes
+# Bateu Caixa — sistema de gestão para lanchonetes
 
 É o protótipo da Thakuma transformado em produto. Cada lanchonete cria a própria conta, e os dados de uma não aparecem para outra.
 

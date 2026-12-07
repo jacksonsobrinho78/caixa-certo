@@ -56,7 +56,7 @@
   }
 
   // ---------- Demonstração: dados de exemplo guardados só neste aparelho ----------
-  const CHAVE = 'caixa-demo-v2';
+  const CHAVE = 'bateucaixa-demo-v1';
   function semente() {
     const ds = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     const cardapio = {}, custos = {}, vendas = {}, despesas = {}, motodias = {};

@@ -4,7 +4,7 @@
 (function () {
 const $ = s => document.querySelector(s);
 const CFG = window.CONFIG || {};
-const PROD = CFG.NOME_PRODUTO || 'Caixa Certo';
+const PROD = CFG.NOME_PRODUTO || 'Bateu Caixa';
 document.title = PROD;
 document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

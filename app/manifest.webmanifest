@@ -1,6 +1,6 @@
 {
-  "name": "Caixa Certo",
-  "short_name": "Caixa",
+  "name": "Bateu Caixa",
+  "short_name": "Bateu Caixa",
   "description": "Gestão simples para lanchonete: vendas, despesas, lucro, motoboy e fechamento de caixa.",
   "lang": "pt-BR",
   "start_url": "./",
