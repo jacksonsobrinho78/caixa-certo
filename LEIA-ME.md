@@ -4,7 +4,7 @@
 
 ## Endereços (montado em 07/12/2026)
 
-- **App:** https://jacksonsobrinho78.github.io/caixa-certo/ (demonstração: o mesmo endereço com `?demo` no final).
+- **App:** https://bateucaixa.com.br (demonstração: https://bateucaixa.com.br/?demo). Endereço antigo: https://jacksonsobrinho78.github.io/caixa-certo/
 - **Supabase:** projeto `caixa-certo` (id `xtjzvgfsmlgqsvhmcgla`, região São Paulo), dentro da organização Chama o Parça.
 - **Código:** https://github.com/jacksonsobrinho78/caixa-certo.
 
