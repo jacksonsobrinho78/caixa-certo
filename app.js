@@ -1,0 +1,564 @@
+// Lógica do app. A parte de caixa/motoboy veio do protótipo da Thakuma;
+// o que mudou: login, uma loja por conta, nome da loja no lugar do nome fixo,
+// IA pela função "ler" e microfone do navegador.
+(function () {
+const $ = s => document.querySelector(s);
+const CFG = window.CONFIG || {};
+const PROD = CFG.NOME_PRODUTO || 'Caixa Certo';
+document.title = PROD;
+document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+let sb = null, iniciado = false;
+const tela = t => { ['telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
+const lgAviso = t => { $('#lgAviso').textContent = t; };
+const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
+
+async function boot() {
+  const q = new URLSearchParams(location.search);
+  if (q.has('demo')) return entrarDemo();
+  if (!CFG.SUPABASE_URL || !window.supabase) {
+    tela('telaLogin'); $('#lgCampos').hidden = true;
+    lgAviso('Servidor ainda não configurado. Use a demonstração.'); return;
+  }
+  sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+  sb.auth.onAuthStateChange(async ev => {
+    if (ev === 'PASSWORD_RECOVERY') {
+      const s = prompt('Digite a nova senha (mínimo 6 letras ou números):');
+      if (s && s.length >= 6) { const { error } = await sb.auth.updateUser({ password: s }); alert(error ? 'Não consegui trocar a senha.' : 'Senha trocada!'); }
+    }
+  });
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) abrirLoja(); else tela('telaLogin');
+}
+
+$('#lgForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const criar = e.submitter && e.submitter.id === 'lgCriar';
+  const email = $('#lgEmail').value.trim(), senha = $('#lgSenha').value;
+  if (!/^\S+@\S+\.\S+$/.test(email)) return lgAviso('Digite um e-mail válido.');
+  if (senha.length < 6) return lgAviso('A senha precisa ter pelo menos 6 caracteres.');
+  const bts = document.querySelectorAll('#lgForm button'); bts.forEach(b => { b.disabled = true; });
+  lgAviso(criar ? 'Criando conta…' : 'Entrando…');
+  try {
+    if (criar) {
+      const { data, error } = await sb.auth.signUp({ email, password: senha, options: { emailRedirectTo: location.origin + location.pathname } });
+      if (error) return lgAviso(/registered|already/i.test(error.message) ? 'Esse e-mail já tem conta. Toque em Entrar.' : 'Não consegui criar a conta.');
+      if (!data.session) return lgAviso('Enviamos um link para o seu e-mail. Abra o link para confirmar e depois entre aqui.');
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email, password: senha });
+      if (error) return lgAviso(/confirm/i.test(error.message) ? 'Confirme o e-mail primeiro (veja sua caixa de entrada).' : 'E-mail ou senha errados.');
+    }
+    lgAviso(''); abrirLoja();
+  } catch (err) { lgAviso('Sem conexão. Tente de novo.'); }
+  finally { bts.forEach(b => { b.disabled = false; }); }
+});
+$('#lgEsqueci').onclick = async () => {
+  const email = $('#lgEmail').value.trim();
+  if (!/^\S+@\S+\.\S+$/.test(email)) return lgAviso('Digite seu e-mail acima e toque de novo em "Esqueci a senha".');
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  lgAviso(error ? 'Não consegui enviar. Tente mais tarde.' : 'Se o e-mail tiver conta, chega um link para trocar a senha.');
+};
+$('#lgDemo').onclick = () => { location.search = '?demo'; };
+document.querySelectorAll('.sair').forEach(b => { b.onclick = async () => {
+  if (sb && !new URLSearchParams(location.search).has('demo')) await sb.auth.signOut();
+  location.href = location.pathname;
+}; });
+
+async function abrirLoja() {
+  let { data: vs, error } = await sb.from('membros').select('loja_id,papel').limit(1);
+  if (error) { tela('telaLogin'); return lgAviso('Não consegui abrir sua conta. Tente de novo.'); }
+  if (!vs.length) { // foi convidado como funcionário?
+    const { data: lj } = await sb.rpc('aceitar_convite');
+    if (lj) ({ data: vs } = await sb.from('membros').select('loja_id,papel').limit(1));
+  }
+  if (!vs || !vs.length) { tela('telaLoja'); $('#ljNome').focus(); return; }
+  const papel = vs[0].papel;
+  const { data: ls } = await sb.from('lojas').select('id,nome,ativa,plano,teste_ate').eq('id', vs[0].loja_id).limit(1);
+  if (!ls || !ls.length) { tela('telaLogin'); return lgAviso('Não consegui abrir sua conta. Tente de novo.'); }
+  const l = ls[0];
+  if (!l.ativa) { tela('telaLogin'); $('#lgCampos').hidden = true; return lgAviso('Sua conta está pausada. Fale com o suporte para reativar.'); }
+  let aviso = '';
+  if (l.plano === 'teste' && papel === 'dono') {
+    const dias = Math.ceil((new Date(l.teste_ate + 'T23:59') - new Date()) / 864e5);
+    aviso = dias >= 0 ? `Teste grátis: faltam ${dias} dia${dias === 1 ? '' : 's'} (até ${brD(l.teste_ate)})` : 'Seu teste grátis acabou. Fale com a gente para continuar.';
+  }
+  const equipeApi = {
+    listar: async () => { const { data, error } = await sb.rpc('listar_equipe'); if (error) throw error; return data || []; },
+    convidar: async e => { const { data, error } = await sb.rpc('convidar', { p_email: e }); if (error) throw error; return data; },
+    remover: async e => { const { error } = await sb.rpc('remover_acesso', { p_email: e }); if (error) throw error; }
+  };
+  iniciarApp({ db: Dados.criarDB(Dados.backendSupabase(sb, l.id)), S: Dados.iaSupabase(sb), nome: l.nome, aviso, papel, equipeApi });
+}
+$('#ljForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const nome = $('#ljNome').value.trim();
+  if (nome.length < 2) return void ($('#ljAviso').textContent = 'Digite o nome da lanchonete.');
+  $('#ljAviso').textContent = 'Criando…';
+  const { error } = await sb.rpc('criar_loja', { p_nome: nome });
+  if (error) return void ($('#ljAviso').textContent = 'Não consegui criar. Tente de novo.');
+  abrirLoja();
+});
+
+function entrarDemo() {
+  const func = new URLSearchParams(location.search).has('func'), b = Dados.backendDemo();
+  iniciarApp({ db: Dados.criarDB(func ? Dados.comoFuncionario(b) : b), S: null, nome: 'Lanchonete Exemplo', papel: func ? 'funcionario' : 'dono',
+    aviso: 'Demonstração' + (func ? ' — vendo como FUNCIONÁRIO' : '') + ': dados de exemplo, guardados só neste aparelho.', demo: true });
+}
+
+// =====================================================================
+function iniciarApp(ctx) {
+if (iniciado) return; iniciado = true;
+tela('app');
+const NOME = ctx.nome, DONO = ctx.papel !== 'funcionario';
+document.body.classList.toggle('func', !DONO);
+$('#nomeLoja').textContent = NOME;
+document.title = NOME + ' – ' + PROD;
+if (ctx.aviso) { const f = $('#faixa'); f.hidden = false; f.textContent = ctx.aviso;
+  if (ctx.demo) { const bt = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.className = 'gho'; b.style.cssText = 'min-height:32px;margin:4px 0 0 10px;font-size:13px'; b.onclick = fn; f.append(b); };
+    bt(DONO ? 'Ver como funcionário' : 'Ver como dono', () => { location.search = DONO ? '?demo&func' : '?demo'; });
+    bt('Recomeçar exemplo', () => { Dados.zerarDemo(); location.reload(); }); } }
+
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const brl = n => (+n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const pad = n => String(n).padStart(2, '0');
+const ds = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const hoje = () => ds(new Date());
+const br = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : esc(s); };
+const nm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const CATS = { dog: 'Cachorro-quente', lanche: 'Hambúrgueres', combo: 'Combos', porcao: 'Porções', bebida: 'Bebidas', doce: 'Doces', outro: 'Outros' };
+const TIPOS = { funcionario: 'Funcionário', motoboy: 'Motoboy', insumos: 'Insumos / mercado', aluguel: 'Aluguel', contas: 'Luz, água, gás', outros: 'Outros' };
+const ERR_IA = { limite: 'Chegou no limite de leituras de hoje. Digite os itens ou tente amanhã.', bloqueada: 'Conta pausada: a leitura por IA está desligada.', ocupado: 'A leitura está ocupada agora. Tente de novo em instantes.' };
+let db = ctx.db, S = ctx.S, DI = null, listening = false, menu = [], vendas = [], desp = [], per = 'hoje', pend = null, ultErr = null;
+let mcfg = { diaria: 0, bairros: [] }, mdias = [], mpags = [], dia = null, mDirty = false, mQ = Promise.resolve(), mTm = null;
+const eTot = x => (Array.isArray(x.entregas) ? x.entregas : []).reduce((s, e) => s + (+e.q || 0) * (+e.t || 0), 0);
+const mTot = x => (+x.diaria || 0) + (+x.ifood || 0) + eTot(x);
+const msg = t => { $('#msg').textContent = t; };
+$('#dt').value = hoje();
+$('#hojeTxt').textContent = 'Caixa · ' + new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) + (DONO ? '' : ' · acesso de funcionário');
+const lbl = t => TIPOS[t] || String(t || 'Outros').trim() || 'Outros';
+function catList() { const s = new Map(); [...Object.keys(TIPOS).filter(k => k !== 'motoboy').map(lbl), ...desp.map(d => lbl(d.tipo))].forEach(l => { if (nm(l) !== 'motoboy' && !s.has(nm(l))) s.set(nm(l), l); }); return [...s.values()]; }
+const fixCat = t => { const l = lbl(t), e = catList().find(c => nm(c) === nm(l)); return e || (l.charAt(0).toUpperCase() + l.slice(1)); };
+let meta = 65, equipe = [], custos = {};
+const cst = m => +((custos[m.id] || {}).custo) || 0;
+const PAL = ['#d62828', '#f4b000', '#5b3a24', '#2a9d8f', '#e76f51', '#8d6e63', '#f28482', '#7b8a99'];
+function pie(ents, tot, sub) {
+  if (!tot) return ''; let e = [...ents].sort((a, b) => b[1] - a[1]);
+  if (e.length > 7) { const r = e.slice(6).reduce((s, x) => s + x[1], 0); e = [...e.slice(0, 6), ['Outros', r]]; }
+  let acc = 0; const arcs = e.map(([k, v], i) => { const p = v / tot * 100, c = `<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${PAL[i % 8]}" stroke-width="7" stroke-dasharray="${p} ${100 - p}" stroke-dashoffset="${25 - acc}"/>`; acc += p; return c; }).join('');
+  return `<div class="pie"><svg viewBox="0 0 42 42" role="img" aria-label="Gráfico de pizza">${arcs}</svg><div class="lg">${e.map(([k, v], i) => `<div><i style="background:${PAL[i % 8]}"></i><span>${esc(k)} <small>${Math.round(v / tot * 100)}%${sub && sub[k] != null ? ' · ' + esc(sub[k]) : ''}</small></span><span class="num">${brl(v)}</span></div>`).join('')}</div></div>`;
+}
+
+function range() {
+  const n = new Date(); let a, b = hoje();
+  if (per === 'hoje') a = b;
+  else if (per === '7d') { const d = new Date(); d.setDate(d.getDate() - 6); a = ds(d); }
+  else if (per === 'mes') a = ds(new Date(n.getFullYear(), n.getMonth(), 1));
+  else { a = ds(new Date(n.getFullYear(), n.getMonth() - 1, 1)); b = ds(new Date(n.getFullYear(), n.getMonth(), 0)); }
+  return [a, b];
+}
+const sumV = v => (v.itens || []).reduce((s, i) => s + (+i.qtd || 0) * (+i.preco || 0), 0);
+
+function render() {
+  const [a, b] = range(), inR = x => String(x.data) >= a && String(x.data) <= b;
+  const V = vendas.filter(inR), D = desp.filter(inR), M = mdias.filter(inR);
+  const mot = M.reduce((s, x) => s + mTot(x), 0);
+  const fat = V.reduce((s, v) => s + sumV(v), 0), gas = D.reduce((s, d) => s + (+d.valor || 0), 0) + mot, luc = fat - gas;
+  const byC = {}, byP = {}; let itens = 0;
+  V.forEach(v => (v.itens || []).forEach(i => { const q = +i.qtd || 0, t = q * (+i.preco || 0), c = CATS[i.cat] ? i.cat : 'outro', k = String(i.nome || '?'); itens += q;
+    (byC[c] = byC[c] || { q: 0, t: 0 }).q += q; byC[c].t += t; (byP[k] = byP[k] || { q: 0, t: 0 }).q += q; byP[k].t += t; }));
+  $('#kpis').innerHTML = !DONO ? `<div class="k"><span class="mut">Vendas</span><b>${brl(fat)}</b></div>
+    <div class="k"><span class="mut">Itens vendidos</span><b>${itens.toLocaleString('pt-BR')}</b></div>` : `<div class="k"><span class="mut">Vendas</span><b>${brl(fat)}</b></div>
+    <div class="k"><span class="mut">Despesas</span><b>${brl(gas)}</b></div>
+    <div class="k lu"><span class="mut">Lucro</span><b style="color:${luc < 0 ? '#ff8a7a' : '#8ff0b0'}">${brl(luc)}</b>${fat ? `<span class="mut">Margem real: ${Math.round(luc / fat * 100)}% das vendas</span>` : ''}</div>
+    <div class="k"><span class="mut">Itens vendidos</span><b>${itens.toLocaleString('pt-BR')}</b></div>`;
+  let ca = a; if (per === 'hoje') { const d = new Date(); d.setDate(d.getDate() - 6); ca = ds(d); }
+  const days = []; for (let d = new Date(ca + 'T12:00'); ds(d) <= b; d.setDate(d.getDate() + 1)) days.push(ds(d));
+  const fd = {}, gd = {}; vendas.forEach(v => { fd[v.data] = (fd[v.data] || 0) + sumV(v); }); desp.forEach(x => { gd[x.data] = (gd[x.data] || 0) + (+x.valor || 0); }); mdias.forEach(x => { gd[x.data] = (gd[x.data] || 0) + mTot(x); });
+  const mx = Math.max(1, ...days.map(d => Math.max(fd[d] || 0, gd[d] || 0)));
+  $('#chart').innerHTML = days.map(d => { const n = +d.slice(8), show = days.length <= 10 || n === 1 || n % 5 === 0;
+    return `<div class="col" title="${br(d)}: vendas ${brl(fd[d])}, despesas ${brl(gd[d])}"><div class="bars"><i class="bf" style="height:${(fd[d] || 0) / mx * 100}%"></i><i class="bg" style="height:${(gd[d] || 0) / mx * 100}%"></i></div><span>${show ? n : ''}</span></div>`; }).join('');
+  const best = days.reduce((m, d) => (fd[d] || 0) > (fd[m] || 0) ? d : m, days[0]);
+  $('#best').textContent = fd[best] ? 'Melhor dia: ' + br(best) + ' (' + brl(fd[best]) + ')' : '';
+  const cE = Object.keys(CATS).filter(c => byC[c]).map(c => [CATS[c], byC[c].t]), cS = {}; Object.keys(CATS).forEach(c => { if (byC[c]) cS[CATS[c]] = byC[c].q + ' un.'; });
+  $('#cats').innerHTML = fat ? pie(cE, fat, cS) : '<p class="mut">Nenhuma venda neste período.</p>';
+  const tp = Object.entries(byP).sort((x, y) => y[1].q - x[1].q).slice(0, 8), tq = tp.length ? tp[0][1].q : 1;
+  $('#topp').innerHTML = tp.length ? tp.map(([k, o]) => `<div class="br"><span>${esc(k)} · <b>${o.q}</b></span><span class="num">${brl(o.t)}</span><div class="m"><i style="width:${o.q / tq * 100}%"></i></div></div>`).join('') : '<p class="mut">Nenhuma venda neste período.</p>';
+  const byT = {}; D.forEach(x => { const t = fixCat(x.tipo); byT[t] = (byT[t] || 0) + (+x.valor || 0); }); if (mot) byT.Motoboy = (byT.Motoboy || 0) + mot;
+  $('#desp').innerHTML = gas ? pie(Object.entries(byT), gas) : '<p class="mut">Nenhuma despesa neste período.</p>';
+  fPie(a, b); fCalc();
+  $('#dlTipos').innerHTML = catList().map(c => `<option value="${esc(c)}">`).join('');
+  const comC = menu.filter(m => cst(m) > 0); let lb = 0, rc = 0;
+  $('#mgT').innerHTML = menu.map(m => { const p = +m.preco || 0, c = cst(m), mg = p && c ? (p - c) / p * 100 : null, sg = c ? Math.ceil(c / (1 - meta / 100) * 2) / 2 : null,
+      v = byP[m.nome] || { q: 0, t: 0 }, l = c ? v.t - v.q * c : null; if (l != null) { lb += l; rc += v.t; }
+    return `<tr><td>${esc(m.nome)}${mg != null && mg < meta ? '<span class="bx">abaixo</span>' : ''}</td><td class="num">${brl(p)}</td><td class="num">${c ? brl(c) : '—'}</td>
+      <td class="num">${mg == null ? '—' : `<span class="${mg >= meta ? 'bo' : ''}">${Math.round(mg)}%</span>`}</td><td class="num">${sg == null ? '—' : sg > p ? '<b>' + brl(sg) + '</b>' : brl(sg)}</td>
+      <td class="num">${v.q || ''}</td><td class="num">${l == null ? '—' : brl(l)}</td></tr>`; }).join('');
+  $('#mgRes').textContent = (comC.length ? `Lucro bruto dos produtos no período: ${brl(lb)}${rc ? ' (margem média ' + Math.round(lb / rc * 100) + '%)' : ''}. ` : '') +
+    (menu.length - comC.length ? `${menu.length - comC.length} item(ns) ainda sem custo — preencha no cardápio.` : '');
+  const H = [...V.map(v => ({ k: 'vendas', id: v.id, data: v.data, ts: +v.ts || 0, t: 'Vendas: ' + (v.itens || []).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), val: sumV(v) })),
+    ...D.map(x => ({ k: 'despesas', id: x.id, data: x.data, ts: +x.ts || 0, t: fixCat(x.tipo) + (x.descricao ? ' – ' + x.descricao : ''), val: -(+x.valor || 0) })),
+    ...M.map(x => ({ k: 'motodias', id: x.id, data: x.data, ts: +x.ts || 0, t: 'Motoboy do dia (diária, iFood e entregas)', val: -mTot(x) }))]
+    .filter(h => DONO || h.k === 'vendas').sort((x, y) => String(y.data).localeCompare(String(x.data)) || y.ts - x.ts).slice(0, 60);
+  $('#hist').innerHTML = H.length ? H.map(h => `<li><span>${esc(h.t)}<small>${br(h.data)}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></li>`).join('') : '<li class="mut">Nada lançado ainda neste período.</li>';
+}
+
+function renderMenu() {
+  if ($('#menu').contains(document.activeElement)) return;
+  $('#menu').innerHTML = menu.length ? menu.map(m => `<tr data-id="${esc(m.id)}"><td><input data-f="nome" value="${esc(m.nome)}" aria-label="Nome"></td>
+    <td><select data-f="cat" aria-label="Tipo">${Object.entries(CATS).map(([k, v]) => `<option value="${k}"${m.cat === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td>
+    <td><span class="ml">Preço</span><input data-f="preco" type="number" step="0.01" inputmode="decimal" value="${esc(m.preco)}" style="width:90px" aria-label="Preço"></td>
+    <td><span class="ml">Custo</span><input data-f="custo" type="number" step="0.01" inputmode="decimal" value="${cst(m) || ''}" placeholder="0,00" style="width:90px" aria-label="Custo"></td>
+    <td><button class="del" data-del="cardapio/${esc(m.id)}" aria-label="Apagar item">×</button></td></tr>`).join('') : '<tr><td colspan="5" class="mut">Cardápio vazio — adicione seus itens' + (S ? ' ou leia de uma foto do cardápio' : '') + '.</td></tr>';
+}
+$('#menu').addEventListener('change', async e => { const tr = e.target.closest('tr'); if (!tr || !tr.dataset.id) return; const id = tr.dataset.id;
+  const o = { nome: tr.querySelector('[data-f=nome]').value.trim(), cat: tr.querySelector('[data-f=cat]').value, preco: +tr.querySelector('[data-f=preco]').value || 0 }, c = +tr.querySelector('[data-f=custo]').value || 0;
+  // o custo fica numa coleção separada, que o funcionário não consegue ler
+  try { await db.doc('cardapio/' + id).set(o); if (c !== cst({ id })) await db.doc('custos/' + id).set({ custo: c }); } catch (err) { msg('Não salvou o item. Verifique a internet.'); } });
+$('#meta').value = meta;
+$('#meta').addEventListener('change', async e => { const v = Math.min(95, Math.max(1, +e.target.value || 65)); meta = v; e.target.value = v; render();
+  try { await db.doc('cfg/geral').set({ meta: v, troco: trocoPad }); } catch (err) {} });
+$('#addM').onclick = async () => { try { await db.collection('cardapio').add({ nome: 'Novo item', cat: 'lanche', preco: 0 }); } catch (e) { msg('Não consegui adicionar.'); } };
+
+document.addEventListener('click', async e => { const b = e.target.closest('[data-del]'); if (!b) return;
+  if (!b.classList.contains('arm')) { b.classList.add('arm'); b.dataset.t = b.textContent; b.textContent = 'Confirmar'; setTimeout(() => { b.classList.remove('arm'); b.textContent = b.dataset.t; }, 3000); return; }
+  try { await db.doc(b.dataset.del).delete(); } catch (err) { msg('Não consegui apagar.'); } });
+
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; per = b.dataset.p;
+  document.querySelectorAll('#tabs button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(); };
+
+$('#fAdd').onclick = async () => { const v = +$('#fVal').value; if (!(v > 0)) { msg('Informe o valor da despesa.'); return; }
+  try { await db.collection('despesas').add({ data: $('#dt').value || hoje(), tipo: fixCat($('#fTipo').value.trim() || 'Outros'), descricao: $('#fDesc').value.trim(), valor: v, ts: Date.now() });
+    $('#fVal').value = ''; $('#fDesc').value = ''; msg('Despesa salva.'); } catch (err) { msg('Não salvou. Verifique a internet.'); } };
+
+// ---------- entender o texto ----------
+const NUM = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, vinte: 20, trinta: 30 };
+function local(t) {
+  const out = { vendas: [], despesas: [] };
+  const NW = '\\d+(?:[.,]\\d+)?|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|vinte|trinta';
+  const DESP = /paguei|gastei|despesa|funcionari|aluguel|mercado|luz|agua|gas\b|comprei/;
+  // separa por vírgula, ponto final, quebra de linha e " e "; dentro de cada trecho de venda, separa antes de cada número
+  const partes = [];
+  const nmL = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/(^|[^\d])\.|\.(?!\d)/g, '$1 ').replace(/[^a-z0-9. ]/g, ' ').replace(/\s+/g, ' ').trim();
+  String(t).toLowerCase().replace(/(\d),(\d)/g, '$1.$2').split(/[,;\n]|\.(?!\d)/).forEach(c => nmL(c).split(new RegExp(' e (?=' + NW + ')')).forEach(c2 => {
+    if (DESP.test(c2)) partes.push(c2); else c2.split(new RegExp('\\s(?=(?:' + NW + ')\\b)')).forEach(c3 => partes.push(c3));
+  }));
+  partes.forEach(p => { p = p.trim(); if (!p) return;
+    const m = p.match(/(\d+(?:[.,]\d+)?|\b(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|vinte|trinta)\b)/); if (!m) return;
+    const n = parseFloat(String(m[1]).replace(',', '.')) || NUM[m[1]] || 0;
+    if (/motoboy|entregador/.test(p)) return;
+    if (DESP.test(p)) {
+      const tipo = /funcionari|salario|diaria/.test(p) ? 'funcionario' : /aluguel/.test(p) ? 'aluguel' : /luz|agua|gas|internet/.test(p) ? 'contas' : /mercado|insumo|pao|carne|queijo/.test(p) ? 'insumos' : 'outros';
+      out.despesas.push({ tipo, descricao: p, valor: n }); return; }
+    const it = menu.filter(x => x.nome).sort((x, y) => nm(y.nome).length - nm(x.nome).length).find(x => p.includes(nm(x.nome)));
+    out.vendas.push(it ? { id: it.id, nome: it.nome, qtd: n } : { nome: p.replace(m[1], '').replace(/^(vendi|vendemos|saiu|sairam)\s*/, '').trim(), qtd: n, categoria: 'outro' }); });
+  return out;
+}
+async function pedirJSON(prompt, op) {
+  const o = await S(prompt, op); const j = String(o.text).match(/\{[\s\S]*\}/); return j ? JSON.parse(j[0]) : null;
+}
+async function ia(t, img) {
+  if (!S) return null; ultErr = null;
+  const fonte = img ? `O dono mandou a FOTO de um papel escrito à mão com as anotações do dia (marcações tipo tracinhos/pauzinhos contam 1 cada; leia com cuidado números e nomes abreviados).${t ? '\nObservação dele: """' + t + '"""' : ''}` : `O dono falou ou escreveu (pode ter erros de transcrição):\n"""${t}"""`;
+  const prompt = `Você organiza o caixa de uma lanchonete brasileira. ${fonte}
+Cardápio (id | nome | tipo | preço):
+${menu.map(m => `${m.id} | ${m.nome} | ${m.cat} | ${m.preco}`).join('\n') || '(vazio)'}
+Hoje é ${hoje()}.
+Extraia as vendas e as despesas. Converta números por extenso. Associe cada item vendido ao item do cardápio mais parecido (ex.: "xis bacon" = "X-Bacon", "coca" = refrigerante lata); se não existir no cardápio, use id null, invente um nome curto e diga a categoria (dog, lanche, combo, porcao, bebida, doce ou outro), preço null se não foi dito. Valor de venda informado explicitamente (ex.: "fiz 300 de lanche") vira um item com qtd 1 e preco igual ao valor.
+Despesas: categorias já usadas: ${catList().join(', ')}. Use a que servir; se nenhuma servir, crie uma categoria nova, curta e clara (ex.: "Embalagens", "Gás", "Manutenção"). O campo tipo é o NOME da categoria. Valores do motoboy NÃO entram aqui (são controlados numa aba própria): ignore-os.
+${equipe.length ? 'Equipe paga por dia (se disser que a pessoa trabalhou, lance uma despesa tipo "Funcionário", descricao "Diária – Nome", valor da diária, a menos que diga outro valor): ' + equipe.map(p => p.nome + ' R$ ' + p.diaria).join('; ') + '.\n' : ''}Se a pessoa disse um dia ("ontem", "sábado"), devolva a data em AAAA-MM-DD, senão null.
+Responda SÓ com JSON: {"data":null,"vendas":[{"id":"...","nome":"...","categoria":"lanche","qtd":1,"preco":null}],"despesas":[{"tipo":"Insumos / mercado","descricao":"...","valor":0}]}`;
+  try { return await pedirJSON(prompt, img ? { images: [img] } : {}); }
+  catch (e) { ultErr = e && e.code; return null; }
+}
+
+$('#interp').onclick = () => { const t = $('#txt').value.trim(); if (!t) { msg('Fale ou escreva o que vendeu primeiro.'); return; } processar(t, null); };
+$('#foto').onchange = async e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+  msg('Preparando a foto…');
+  try { const img = await encolher(f, 1600); const th = $('#thumb'); th.src = URL.createObjectURL(img); th.hidden = false; await processar($('#txt').value.trim(), img); }
+  catch (err) { msg('Não consegui abrir essa foto. Tente de novo.'); } };
+async function encolher(f, lado) {
+  const bm = await createImageBitmap(f); const k = Math.min(1, lado / Math.max(bm.width, bm.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
+  c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height);
+  return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(), 'image/jpeg', .85));
+}
+async function processar(t, img) {
+  const btn = $('#interp'); btn.disabled = true; msg(img ? 'Lendo o papel… (leva alguns segundos)' : 'Somando…');
+  let r = await ia(t, img); const viaIA = !!r;
+  if (!r && img) { btn.disabled = false; msg(ERR_IA[ultErr] || 'Não consegui ler a foto. Tente com mais luz e o papel reto, ou digite.'); return; }
+  if (!r) r = local(t); btn.disabled = false;
+  const byId = Object.fromEntries(menu.map(m => [m.id, m]));
+  const itens = (r.vendas || []).map(v => { const m = (v.id && byId[v.id]) || menu.find(x => nm(x.nome) === nm(v.nome));
+    return m ? { nome: m.nome, cat: m.cat || 'outro', qtd: +v.qtd || 0, preco: +m.preco || 0, novo: false } : { nome: String(v.nome || 'Item'), cat: CATS[v.categoria] ? v.categoria : 'outro', qtd: +v.qtd || 0, preco: +v.preco || 0, novo: true }; });
+  const ds2 = (r.despesas || []).filter(d => nm(d.tipo) !== 'motoboy').map(d => ({ tipo: fixCat(d.tipo), descricao: String(d.descricao || ''), valor: +d.valor || 0 }));
+  const dd = /^\d{4}-\d{2}-\d{2}$/.test(r.data || '') ? r.data : ($('#dt').value || hoje());
+  pend = { data: dd, texto: t, itens, despesas: ds2 };
+  msg(itens.length || ds2.length ? (viaIA ? 'Confira e salve:' : (ERR_IA[ultErr] ? ERR_IA[ultErr] + ' ' : '') + 'Entendi assim (modo simples). Confira e salve:') : 'Não encontrei itens. Tente: "vendi 10 x-burguer e 5 refrigerante lata".');
+  renderPrev();
+}
+
+function renderPrev() {
+  const P = $('#prev'); if (!pend) { P.innerHTML = ''; return; }
+  const tv = pend.itens.reduce((s, i) => s + i.qtd * i.preco, 0), td = pend.despesas.reduce((s, d) => s + d.valor, 0);
+  P.innerHTML = `<p class="mut" style="margin:4px 0">Data: <b>${br(pend.data)}</b></p>
+  ${pend.itens.length ? `<div class="scroll"><table><thead><tr><th>Vendido</th><th>Qtd</th><th>Preço</th><th class="num">Total</th><th></th></tr></thead><tbody>
+  ${pend.itens.map((i, n) => `<tr><td>${esc(i.nome)}${i.novo ? '<span class="novo">novo</span>' : ''}</td><td><input class="q" type="number" inputmode="numeric" data-i="${n}" data-f="qtd" value="${i.qtd}" aria-label="Quantidade"></td><td><input class="p" type="number" step="0.01" inputmode="decimal" data-i="${n}" data-f="preco" value="${i.preco}" aria-label="Preço"></td><td class="num">${brl(i.qtd * i.preco)}</td><td><button class="x" data-rm="i${n}" aria-label="Tirar">×</button></td></tr>`).join('')}
+  </tbody></table></div>` : ''}
+  ${pend.despesas.length ? `<table style="margin-top:8px"><thead><tr><th>Despesa</th><th class="num">Valor</th><th></th></tr></thead><tbody>
+  ${pend.despesas.map((d, n) => `<tr><td><input data-dt="${n}" list="dlTipos" value="${esc(d.tipo)}" aria-label="Categoria"><small class="mut" style="display:block">${esc(d.descricao)}${catList().some(c => nm(c) === nm(d.tipo)) ? '' : ' · <b>categoria nova</b>'}</small></td><td><input class="p" type="number" step="0.01" inputmode="decimal" data-d="${n}" value="${d.valor}" aria-label="Valor"></td><td><button class="x" data-rm="d${n}" aria-label="Tirar">×</button></td></tr>`).join('')}
+  </tbody></table>` : ''}
+  <div class="row" style="margin-top:12px;justify-content:space-between"><span>Vendas <span class="tot">${brl(tv)}</span></span>${td ? `<span>Despesas <b>${brl(td)}</b></span>` : ''}</div>
+  ${pend.itens.some(i => i.novo) ? '<p class="mut">Itens “novo” entram no cardápio com o preço que você colocar.</p>' : ''}
+  <div class="row"><button class="pri" id="salvar">Salvar lançamento</button><button class="gho" id="desc">Descartar</button></div>`;
+}
+$('#prev').addEventListener('change', e => { const t = e.target; if (!pend) return;
+  if (t.dataset.dt !== undefined) pend.despesas[+t.dataset.dt].tipo = fixCat(t.value.trim() || 'Outros');
+  if (t.dataset.i !== undefined) pend.itens[+t.dataset.i][t.dataset.f] = +t.value || 0;
+  if (t.dataset.d !== undefined) pend.despesas[+t.dataset.d].valor = +t.value || 0; renderPrev(); });
+$('#prev').addEventListener('click', async e => { const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.rm) { const k = t.dataset.rm; (k[0] === 'i' ? pend.itens : pend.despesas).splice(+k.slice(1), 1); renderPrev(); }
+  else if (t.id === 'desc') { pend = null; renderPrev(); msg(''); }
+  else if (t.id === 'salvar') salvar(t); });
+
+async function salvar(btn) {
+  btn.disabled = true; msg('Salvando…');
+  try { const it = pend.itens.filter(i => i.qtd > 0);
+    if (it.length) await db.collection('vendas').add({ data: pend.data, texto: pend.texto.slice(0, 2000), ts: Date.now(), itens: it.map(i => ({ nome: i.nome, cat: i.cat, qtd: i.qtd, preco: i.preco })), total: it.reduce((s, i) => s + i.qtd * i.preco, 0) });
+    for (const d of pend.despesas.filter(d => d.valor > 0)) await db.collection('despesas').add({ data: pend.data, tipo: d.tipo, descricao: d.descricao, valor: d.valor, ts: Date.now() });
+    for (const i of it.filter(i => i.novo && i.preco > 0 && !menu.some(m => nm(m.nome) === nm(i.nome)))) await db.collection('cardapio').add({ nome: i.nome, cat: i.cat, preco: i.preco });
+    const tinhaDesp = pend.despesas.some(d => d.valor > 0);
+    pend = null; renderPrev(); $('#txt').value = ''; $('#thumb').hidden = true; msg('Salvo! ✔' + (!DONO && tinhaDesp ? ' As despesas ficam visíveis só para o dono.' : '')); }
+  catch (e) { btn.disabled = false; msg('Não salvou. Verifique a internet e tente de novo.'); }
+}
+$('#limpar').onclick = () => { $('#txt').value = ''; $('#thumb').hidden = true; $('#part').textContent = ''; pend = null; renderPrev(); msg(''); };
+
+// ---------- cardápio por foto ----------
+$('#mFoto').onchange = async e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f || !S) return;
+  const st = $('#mFotoMsg'); st.textContent = 'Lendo o cardápio… (pode levar uns 20 segundos)';
+  try { const img = await encolher(f, 2000);
+    const r = await pedirJSON(`Esta é a foto de um cardápio de lanchonete brasileira. Liste todos os itens que têm preço. Para cada um: nome como está no cardápio (curto), categoria (dog, lanche, combo, porcao, bebida, doce ou outro) e preço em reais (número). Responda SÓ com JSON: {"itens":[{"nome":"X-Salada","cat":"lanche","preco":21}]}`, { images: [img] });
+    const vistos = new Set(menu.map(m => nm(m.nome)));
+    const novos = ((r && r.itens) || []).filter(i => i && i.nome && !vistos.has(nm(i.nome)) && vistos.add(nm(i.nome)));
+    for (const i of novos) await db.collection('cardapio').add({ nome: String(i.nome).slice(0, 60), cat: CATS[i.cat] ? i.cat : 'outro', preco: +i.preco || 0 });
+    st.textContent = novos.length ? `${novos.length} itens adicionados. Confira os preços e preencha o custo de cada um.` : 'Não achei itens novos nessa foto.'; }
+  catch (err) { st.textContent = ERR_IA[err && err.code] || 'Não consegui ler. Tente outra foto, reta e com mais luz.'; } };
+
+// ---------- funcionários ----------
+function renderEq() {
+  $('#eqL').innerHTML = equipe.length ? equipe.map((p, i) => `<li><span>${esc(p.nome)}<small>Diária ${brl(p.diaria)}</small></span><button class="sec" data-eqd="${i}">Trabalhou</button><button class="del" data-eqx="${i}" aria-label="Tirar ${esc(p.nome)}">×</button></li>`).join('') : '<li class="mut">Nenhum funcionário cadastrado.</li>';
+}
+const salvaEq = () => db.doc('cfg/equipe').set({ pessoas: equipe });
+$('#eqAdd').onclick = async () => { const n = $('#eqN').value.trim(), d = +$('#eqD').value; if (!n || !(d > 0)) { $('#eqMsg').textContent = 'Preencha nome e diária.'; return; }
+  equipe = [...equipe, { nome: n, diaria: d }]; try { await salvaEq(); $('#eqN').value = ''; $('#eqD').value = ''; $('#eqMsg').textContent = ''; } catch (e) { $('#eqMsg').textContent = 'Não salvou.'; } };
+$('#eqL').addEventListener('click', async e => { const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.eqx !== undefined) { equipe = equipe.filter((_, i) => i !== +b.dataset.eqx); try { await salvaEq(); } catch (er) {} }
+  else if (b.dataset.eqd !== undefined) { const p = equipe[+b.dataset.eqd], d = $('#dt').value || hoje();
+    try { await db.collection('despesas').add({ data: d, tipo: fixCat('funcionario'), descricao: 'Diária – ' + p.nome, valor: p.diaria, ts: Date.now() }); $('#eqMsg').textContent = `Diária de ${p.nome} lançada em ${br(d)}.`; }
+    catch (er) { $('#eqMsg').textContent = 'Não salvou.'; } } });
+
+// ---------- fechamento ----------
+let fechs = [], trocoPad = 0;
+$('#fDt').value = hoje();
+const fG = id => +$('#' + id).value || 0;
+const fVals = () => ({ troco: fG('fTr'), contado: fG('fDi'), saidas: fG('fSa'), pix: fG('fPx'), cartao: fG('fCa'), ifood: fG('fIf') });
+const fDin = v => (+v.contado || 0) - (+v.troco || 0) + (+v.saidas || 0);
+function fCalc() {
+  const v = fVals(), d = $('#fDt').value, din = fDin(v), out = v.pix + v.cartao + v.ifood, rec = din + out,
+    lan = vendas.filter(x => x.data === d).reduce((s, x) => s + sumV(x), 0), df = rec - lan;
+  $('#fRes').innerHTML = `<tr><td>Dinheiro das vendas<small class="mut" style="display:block">gaveta − troco + o que saiu do caixa</small></td><td class="num">${brl(din)}</td></tr>
+    <tr><td>Pix + cartão + iFood</td><td class="num">${brl(out)}</td></tr><tr><td><b>Total recebido</b></td><td class="num"><b>${brl(rec)}</b></td></tr>
+    <tr><td>Vendas lançadas no painel (${br(d)})</td><td class="num">${brl(lan)}</td></tr>`;
+  const st = $('#fSt');
+  if (!v.contado && !out) { st.textContent = ''; st.className = 'fst'; return; }
+  if (Math.abs(df) < 1) { st.textContent = 'Bateu ✔'; st.className = 'fst ok'; }
+  else if (df > 0) { st.textContent = 'Sobrou ' + brl(df) + ' — faltou lançar alguma venda?'; st.className = 'fst so'; }
+  else { st.textContent = 'Faltou ' + brl(-df) + ' — confira troco, saídas ou vendas lançadas'; st.className = 'fst fa'; }
+}
+function fLoad(force) {
+  if (!force && $('.fc').contains(document.activeElement)) return;
+  const f = fechs.find(x => x.id === $('#fDt').value);
+  $('#fTr').value = f ? (+f.troco || 0) : (trocoPad || '');
+  [['fDi', 'contado'], ['fSa', 'saidas'], ['fPx', 'pix'], ['fCa', 'cartao'], ['fIf', 'ifood']].forEach(([i, k]) => { $('#' + i).value = f && +f[k] ? +f[k] : ''; });
+  $('#fMsg').textContent = f ? 'Fechamento já salvo para este dia' : ''; fCalc();
+}
+$('.fc').addEventListener('input', e => { if (e.target.id !== 'fDt') fCalc(); });
+$('#fDt').addEventListener('change', () => fLoad(true));
+$('#fSal').onclick = async () => {
+  const d = $('#fDt').value || hoje(), v = fVals(); $('#fSal').disabled = true;
+  try { await db.doc('fechamentos/' + d).set(Object.assign({ data: d, ts: Date.now() }, v)); $('#fMsg').textContent = 'Salvo ✔ — separe ' + brl(v.troco) + ' de troco para amanhã.';
+    if (v.troco > 0 && v.troco !== trocoPad) { trocoPad = v.troco; await db.doc('cfg/geral').set({ meta, troco: trocoPad }); } }
+  catch (e) { $('#fMsg').textContent = 'Não salvou. Verifique a internet.'; }
+  $('#fSal').disabled = false;
+};
+function fPie(a, b) {
+  const F = fechs.filter(x => String(x.data) >= a && String(x.data) <= b), s = { Dinheiro: 0, Pix: 0, 'Cartão': 0, iFood: 0 };
+  F.forEach(x => { s.Dinheiro += Math.max(0, fDin(x)); s.Pix += +x.pix || 0; s['Cartão'] += +x.cartao || 0; s.iFood += +x.ifood || 0; });
+  const e = Object.entries(s).filter(x => x[1] > 0), t = e.reduce((m, x) => m + x[1], 0);
+  $('#fPie').innerHTML = t ? pie(e, t) : '<p class="mut">Nenhum fechamento salvo neste período.</p>';
+}
+
+// ---------- motoboy ----------
+const mdt = $('#mdt'); mdt.value = hoje(); $('#pDt').value = hoje();
+const dw = s => new Date(s + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+function carregaDia() {
+  const d = mdt.value, f = mdias.find(x => x.id === d || x.data === d), ent = {};
+  if (f) (Array.isArray(f.entregas) ? f.entregas : []).forEach(e => { ent[String(e.b)] = { q: +e.q || 0, t: +e.t || 0 }; });
+  dia = f ? { diaria: +f.diaria || 0, ifood: +f.ifood || 0, obs: String(f.obs || ''), ent } : { diaria: +mcfg.diaria || 0, ifood: 0, obs: '', ent };
+  $('#mDia').value = dia.diaria; $('#mIf').value = dia.ifood || ''; $('#mObs').value = dia.obs;
+  $('#mst').textContent = f ? 'Dia já lançado' : 'Dia ainda não lançado'; renderDia();
+}
+function docDia() {
+  const e = Object.entries(dia.ent).filter(([, x]) => x.q > 0).map(([b, x]) => ({ b, q: x.q, t: x.t }));
+  const o = { data: mdt.value, diaria: dia.diaria, ifood: dia.ifood, obs: dia.obs, entregas: e, ts: Date.now() }; o.total = mTot(o); return o;
+}
+function renderDia() {
+  if (!dia) return;
+  const nomes = [...mcfg.bairros.map(b => String(b.nome)), ...Object.keys(dia.ent).filter(n => !mcfg.bairros.some(b => b.nome === n))];
+  $('#mBai').innerHTML = nomes.map(n => { const b = mcfg.bairros.find(x => x.nome === n), e = dia.ent[n] || { q: 0, t: b ? +b.taxa || 0 : 0 };
+    return `<div class="bai"><span><b>${esc(n)}</b><small>${brl(e.t)} por entrega</small></span><span class="num">${e.q ? brl(e.q * e.t) : ''}</span>
+    <span class="stp"><button class="mn" data-st="-1" data-b="${esc(n)}" aria-label="Menos uma em ${esc(n)}">−</button><b>${e.q}</b><button data-st="1" data-b="${esc(n)}" aria-label="Mais uma em ${esc(n)}">+</button></span></div>`; }).join('') || '<p class="mut">Cadastre os bairros na tabela (mais abaixo).</p>';
+  const o = docDia(), q = o.entregas.reduce((s, e) => s + e.q, 0);
+  $('#mTot').textContent = brl(o.total); $('#mFix').textContent = brl(o.diaria + eTot(o)); $('#mIfT').textContent = brl(o.ifood);
+  $('#mDet').textContent = `Diária ${brl(o.diaria)} + ${q} avulsa${q === 1 ? '' : 's'} ${brl(eTot(o))}`;
+  renderMsg();
+}
+function saldo() { return mdias.reduce((s, x) => s + mTot(x), 0) - mpags.reduce((s, p) => s + (+p.valor || 0), 0); }
+function renderMsg() {
+  if (!dia) return; const o = docDia();
+  const L = ['*' + NOME + ' – Motoboy*', dw(o.data), '', 'Diária: ' + brl(o.diaria)];
+  if (o.entregas.length) { L.push('Avulsas:'); o.entregas.forEach(e => L.push(`  ${e.b}: ${e.q} × ${brl(e.t)} = ${brl(e.q * e.t)}`)); }
+  L.push('*Diária + avulsas: ' + brl(o.diaria + eTot(o)) + '*', '', '*iFood: ' + brl(o.ifood) + '*', '', '*TOTAL DO DIA: ' + brl(o.total) + '*');
+  const f = mdias.find(x => x.data === o.data), sl = saldo() - (f ? mTot(f) : 0) + o.total;
+  L.push('Acumulado a receber: ' + brl(sl));
+  const t = L.join('\n'); $('#mMsg').textContent = t; $('#mWa').href = 'https://wa.me/?text=' + encodeURIComponent(t);
+}
+function agenda() { mDirty = true; $('#mst').textContent = 'Salvando…'; clearTimeout(mTm); mTm = setTimeout(salvaDia, 700); renderDia(); }
+function salvaDia() {
+  const d = mdt.value, o = docDia();
+  mQ = mQ.then(() => db.doc('motodias/' + d).set(o)).then(() => { mDirty = false; $('#mst').textContent = 'Salvo ✔'; })
+    .catch(() => { mDirty = false; $('#mst').textContent = 'Não salvou. Verifique a internet.'; });
+}
+$('#mBai').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b || !dia) return; const n = b.dataset.b;
+  const c = mcfg.bairros.find(x => x.nome === n), cur = dia.ent[n] || { q: 0, t: c ? +c.taxa || 0 : 0 };
+  cur.q = Math.max(0, cur.q + (+b.dataset.st)); if (cur.q === 0 && !dia.ent[n]) return; dia.ent[n] = cur; agenda(); });
+$('#mDia').addEventListener('input', e => { dia.diaria = +e.target.value || 0; agenda(); });
+$('#mIf').addEventListener('input', e => { dia.ifood = +e.target.value || 0; agenda(); });
+$('#mObs').addEventListener('input', e => { dia.obs = e.target.value; agenda(); });
+mdt.addEventListener('change', () => { if (mDirty) { clearTimeout(mTm); salvaDia(); } carregaDia(); });
+$('#mCop').onclick = () => { navigator.clipboard.writeText($('#mMsg').textContent).then(() => { $('#mCop').textContent = 'Copiado ✔'; setTimeout(() => { $('#mCop').textContent = 'Copiar'; }, 2000); }, () => { $('#mCop').textContent = 'Segure no texto para copiar'; }); };
+function renderAcerto() {
+  const sl = saldo(); $('#mSal').textContent = brl(sl);
+  const ps = [...mpags].sort((a, b) => String(b.data).localeCompare(String(a.data)) || (+b.ts || 0) - (+a.ts || 0)), ult = ps[0];
+  let tx = ult ? 'Último pagamento: ' + dw(ult.data) + ' (' + brl(ult.valor) + ')' : 'Nenhum pagamento registrado ainda';
+  if (ult) { const n = new Date(String(ult.data) + 'T12:00'); n.setDate(n.getDate() + 14); tx += ' · Próximo acerto: ' + dw(ds(n)); }
+  const qz = mdias.filter(x => !ult || String(x.data) > String(ult.data)), qi = qz.reduce((s, x) => s + (+x.ifood || 0), 0), qf = qz.reduce((s, x) => s + mTot(x), 0) - qi;
+  $('#mQz').textContent = qz.length ? `Desde o último pagamento: diária + avulsas ${brl(qf)} · iFood ${brl(qi)}` : '';
+  $('#mUlt').textContent = tx; $('#pTudo').textContent = 'Pagar tudo (' + brl(Math.max(0, sl)) + ')';
+  const lista = [...qz].sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  $('#mDias').innerHTML = lista.length ? lista.map(x => { const q = (Array.isArray(x.entregas) ? x.entregas : []).reduce((s, e) => s + (+e.q || 0), 0);
+    return `<li><span>${esc(dw(String(x.data)))}<small>Diária + ${q} avulsas ${brl(mTot(x) - (+x.ifood || 0))} · iFood ${brl(x.ifood)}</small></span><span class="num">${brl(mTot(x))}</span><button class="del" data-ver="${esc(x.data)}">Abrir</button></li>`; }).join('') : '<li class="mut">Nada lançado depois do último pagamento.</li>';
+  $('#mPags').innerHTML = ps.length ? ps.slice(0, 20).map(p => `<li><span>${esc(dw(String(p.data)))}<small>${esc(p.obs || '')}</small></span><span class="num">${brl(p.valor)}</span><button class="del" data-del="motopag/${esc(p.id)}">Apagar</button></li>`).join('') : '<li class="mut">—</li>';
+}
+$('#mDias').addEventListener('click', e => { const b = e.target.closest('[data-ver]'); if (!b) return; mdt.value = b.dataset.ver; carregaDia(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+$('#pTudo').onclick = () => { $('#pVal').value = Math.max(0, saldo()).toFixed(2); };
+$('#pAdd').onclick = async () => { const v = +$('#pVal').value; if (!(v > 0)) { $('#pVal').focus(); return; }
+  try { await db.collection('motopag').add({ data: $('#pDt').value || hoje(), valor: v, obs: $('#pObs').value.trim(), ts: Date.now() }); $('#pVal').value = ''; $('#pObs').value = ''; }
+  catch (e) { $('#mUlt').textContent = 'Não registrou o pagamento. Verifique a internet.'; } };
+let cEdit = [];
+function renderCfg() { if ($('#cBai').contains(document.activeElement)) return; cEdit = mcfg.bairros.map(b => ({ nome: String(b.nome), taxa: +b.taxa || 0 })); $('#cDia').value = mcfg.diaria; drawCfg(); }
+function drawCfg() { $('#cBai').innerHTML = cEdit.map((b, i) => `<tr><td><input data-c="${i}" data-f="nome" value="${esc(b.nome)}" aria-label="Bairro"></td><td><input data-c="${i}" data-f="taxa" type="number" step="0.01" inputmode="decimal" value="${b.taxa}" style="width:90px" aria-label="Taxa"></td><td><button class="x" data-cx="${i}" aria-label="Tirar bairro">×</button></td></tr>`).join(''); }
+$('#cBai').addEventListener('input', e => { const t = e.target; if (t.dataset.c === undefined) return; const b = cEdit[+t.dataset.c]; b[t.dataset.f] = t.dataset.f === 'taxa' ? (+t.value || 0) : t.value; });
+$('#cBai').addEventListener('click', e => { const b = e.target.closest('[data-cx]'); if (!b) return; cEdit.splice(+b.dataset.cx, 1); drawCfg(); });
+$('#cAdd').onclick = () => { cEdit.push({ nome: '', taxa: 0 }); drawCfg(); const l = $('#cBai').querySelector('tr:last-child input'); if (l) l.focus(); };
+$('#cSal').onclick = async () => { const o = { diaria: +$('#cDia').value || 0, bairros: cEdit.filter(b => b.nome.trim()).map(b => ({ nome: b.nome.trim(), taxa: b.taxa })) };
+  $('#cSal').disabled = true; try { await db.doc('moto/config').set(o); $('#cSal').textContent = 'Salvo ✔'; setTimeout(() => { $('#cSal').textContent = 'Salvar tabela'; }, 2000); } catch (e) { $('#cSal').textContent = 'Erro – tente de novo'; } $('#cSal').disabled = false; };
+function mLocal(t) {
+  const s = nm(t), r = { entregas: {}, ifood: null };
+  const N = '(\\d+|' + Object.keys(NUM).join('|') + ')', val = x => parseFloat(String(x).replace(',', '.')) || NUM[x] || 0;
+  mcfg.bairros.forEach(b => { const n = nm(b.nome).replace(/ /g, '\\s*');
+    const m = s.match(new RegExp(n + '\\s*(?:teve|foi|foram|deu)?\\s*' + N + '\\b')) || s.match(new RegExp('\\b' + N + '\\s*(?:entregas?|pedidos?)?\\s*(?:no|na|em|pro|pra|para|do|da)?\\s*(?:o|a)?\\s*' + n));
+    if (m) r.entregas[b.nome] = val(m[1]); });
+  const fi = String(t).toLowerCase().match(/i\s?food\D{0,20}?(\d+(?:[.,]\d+)?)/) || String(t).toLowerCase().match(/(\d+(?:[.,]\d+)?)\s*(?:reais)?\s*(?:de|do|no)\s*i\s?food/);
+  if (fi) r.ifood = parseFloat(fi[1].replace(',', '.')); return r;
+}
+async function mIA(t) {
+  if (!S) return null;
+  const p = `Lanchonete brasileira: o dono informou as entregas do motoboy no dia (pode ser transcrição de voz com erros):\n"""${t}"""\nBairros cadastrados: ${mcfg.bairros.map(b => b.nome).join(', ')}.\nAssocie cada quantidade ao bairro cadastrado mais parecido. Converta números por extenso. "iFood" é um VALOR em reais do dia (não quantidade).\nResponda SÓ com JSON: {"entregas":{"Centro":5},"ifood":64.5}  (ifood null se não foi dito; bairros não citados ficam de fora).`;
+  try { return await pedirJSON(p, {}); } catch (e) { return null; }
+}
+$('#mCalc').onclick = async () => {
+  const t = $('#mTxt').value.trim(); if (!t) { $('#mTxt').focus(); return; }
+  const b = $('#mCalc'); b.disabled = true; $('#mst').textContent = 'Calculando…';
+  const r = mLocal(t); const temLocal = Object.keys(r.entregas).length || r.ifood != null;
+  const r2 = temLocal ? r : ((await mIA(t)) || r); b.disabled = false; // o modo simples resolve o comum sem gastar IA
+  const ent = {}; let n = 0; Object.entries(r2.entregas || {}).forEach(([k, q]) => { const c = mcfg.bairros.find(x => nm(x.nome) === nm(k)); q = Math.max(0, Math.round(+q || 0));
+    if (c && q) { ent[c.nome] = { q, t: +c.taxa || 0 }; n++; } });
+  if (!n && r2.ifood == null) { $('#mst').textContent = 'Não entendi. Ex.: "Centro 5, Bairro Norte 2, iFood 64".'; return; }
+  dia.ent = ent; if (r2.ifood != null) { dia.ifood = +r2.ifood || 0; $('#mIf').value = dia.ifood; }
+  $('#mTxt').value = ''; agenda();
+};
+function rota() {
+  const m = DONO && location.hash === '#motoboy'; $('#vMoto').hidden = !m; $('#vCaixa').hidden = m; $('#tabs').hidden = m;
+  $('#lkC').toggleAttribute('aria-current', !m); $('#lkM').toggleAttribute('aria-current', m);
+  if (m) $('#lkM').setAttribute('aria-current', 'page'); else $('#lkC').setAttribute('aria-current', 'page');
+}
+window.addEventListener('hashchange', rota); rota(); carregaDia(); renderAcerto(); renderCfg(); renderEq();
+
+// ---------- acesso de funcionários (só dono) ----------
+async function renderAc() {
+  if (!DONO) return;
+  if (!ctx.equipeApi) { $('#acL').innerHTML = '<li class="mut">Na demonstração não dá para convidar. Use "Ver como funcionário" na faixa amarela para ver como fica.</li>'; $('#acAdd').disabled = true; return; }
+  try { const l = await ctx.equipeApi.listar();
+    $('#acL').innerHTML = l.length ? l.map(p => `<li><span>${esc(p.email)}<small>${p.entrou ? 'Já entrou no app' : 'Ainda não criou a conta'}</small></span><span></span><button class="del" data-acx="${esc(p.email)}">Tirar acesso</button></li>`).join('') : '<li class="mut">Ninguém além de você tem acesso.</li>'; }
+  catch (e) { $('#acL').innerHTML = '<li class="mut">Não consegui carregar a lista.</li>'; }
+}
+const AC_MSG = { ok: 'Acesso liberado. Peça para a pessoa abrir o app e criar conta com esse e-mail.', email_invalido: 'E-mail inválido.', proprio: 'Esse é o seu próprio e-mail.', ja_tem_loja: 'Esse e-mail já tem uma lanchonete própria no app.' };
+$('#acAdd').onclick = async () => { const e = $('#acE').value.trim(); if (!e || !ctx.equipeApi) return; $('#acAdd').disabled = true;
+  try { const r = await ctx.equipeApi.convidar(e); $('#acMsg').textContent = AC_MSG[r] || 'Pronto.'; if (r === 'ok') $('#acE').value = ''; renderAc(); }
+  catch (er) { $('#acMsg').textContent = 'Não consegui liberar. Tente de novo.'; }
+  $('#acAdd').disabled = false; };
+$('#acL').addEventListener('click', async e => { const b = e.target.closest('[data-acx]'); if (!b) return;
+  if (!b.classList.contains('arm')) { b.classList.add('arm'); b.textContent = 'Confirmar'; setTimeout(() => { b.classList.remove('arm'); b.textContent = 'Tirar acesso'; }, 3000); return; }
+  try { await ctx.equipeApi.remover(b.dataset.acx); $('#acMsg').textContent = 'Acesso removido.'; renderAc(); } catch (er) { $('#acMsg').textContent = 'Não consegui remover.'; } });
+renderAc();
+
+// ---------- voz (microfone do navegador, grátis) ----------
+let dAlvo = 'txt';
+const falar = alvo => () => { if (!DI) return; if (listening) { DI.stop(); return; } dAlvo = alvo;
+  DI.start().catch(() => { $('#mic').hidden = true; $('#mMic').hidden = true; msg('Microfone não liberado — use o microfone do teclado.'); }); };
+$('#mic').onclick = falar('txt'); $('#mMic').onclick = falar('mTxt');
+DI = Dados.ditado();
+if (DI) {
+  $('#mic').hidden = false; $('#mMic').hidden = false;
+  const pt = () => dAlvo === 'txt' ? $('#part') : $('#mPart');
+  DI.onPartial(({ text }) => { pt().textContent = text; });
+  DI.onFinal(({ text }) => { const a = $('#' + dAlvo); a.value = (a.value ? a.value.trimEnd() + ' ' : '') + text; pt().textContent = ''; });
+  DI.onState(({ state }) => { listening = state === 'listening'; const b = dAlvo === 'txt' ? $('#mic') : $('#mMic'); b.classList.toggle('on', listening);
+    (dAlvo === 'txt' ? $('#micL') : $('#mMic span')).textContent = listening ? 'Parar' : 'Falar'; });
+}
+if (S) { $('#cam').hidden = false; $('#mFotoL').hidden = false; }
+
+// ---------- dados ----------
+render(); renderMenu();
+const tm = setTimeout(() => msg('Ainda carregando os dados…'), 10000);
+const sub = (c, f) => db.collection(c).onSnapshot(s => { clearTimeout(tm); if ($('#msg').textContent.startsWith('Ainda')) msg('');
+  f(s.docs.map(x => Object.assign({ id: x.id }, x.data()))); render(); }, () => { clearTimeout(tm); msg('Não consegui carregar os dados. Verifique a internet.'); });
+sub('cardapio', a => { menu = a.sort((x, y) => Object.keys(CATS).indexOf(x.cat) - Object.keys(CATS).indexOf(y.cat) || String(x.nome).localeCompare(String(y.nome))); renderMenu(); });
+db.doc('cfg/equipe').onSnapshot(s => { const p = s.exists ? s.data().pessoas : null; equipe = Array.isArray(p) ? p.filter(x => x && x.nome && +x.diaria > 0).map(x => ({ nome: String(x.nome), diaria: +x.diaria })) : []; renderEq(); }, () => {});
+sub('fechamentos', a => { fechs = a; fLoad(); });
+if (DONO) sub('custos', a => { custos = Object.fromEntries(a.map(x => [x.id, x])); renderMenu(); });
+db.doc('cfg/geral').onSnapshot(s => { if (s.exists) { const v = +s.data().meta, t = +s.data().troco; if (v > 0 && v < 100) meta = v; if (t > 0 && t !== trocoPad) { trocoPad = t; fLoad(); } }
+  if (document.activeElement !== $('#meta')) $('#meta').value = meta; render(); }, () => {});
+sub('vendas', a => { vendas = a; }); sub('despesas', a => { desp = a; });
+sub('motodias', a => { mdias = a; if (!mDirty) carregaDia(); renderAcerto(); });
+sub('motopag', a => { mpags = a; renderAcerto(); renderMsg(); });
+db.doc('moto/config').onSnapshot(s => { if (s.exists) { const x = s.data(); mcfg = { diaria: +x.diaria || 0, bairros: Array.isArray(x.bairros) ? x.bairros : [] }; }
+  renderCfg(); if (!mDirty) carregaDia(); }, () => {});
+// Ao voltar para o app (ex.: lançou em outro celular), busca de novo
+let ultimaVolta = Date.now();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - ultimaVolta > 30000 && !mDirty && !pend) { ultimaVolta = Date.now(); db.recarregar().catch(() => {}); } });
+}
+
+boot();
+})();
