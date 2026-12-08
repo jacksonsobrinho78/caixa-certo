@@ -144,6 +144,13 @@ begin
   if e !~ '^\S+@\S+\.\S+$' then return 'email_invalido'; end if;
   select id into u from auth.users where lower(email) = e;
   if u = auth.uid() then return 'proprio'; end if;
+  -- Se a pessoa já criou uma lanchonete própria mas ainda VAZIA (sem nenhum dado e sem mais ninguém), ela é apagada
+  -- e a pessoa passa a ser funcionária daqui. Se a lanchonete dela tiver dados, não mexe.
+  if u is not null then
+    delete from lojas o where o.dono = u and o.id <> l
+      and not exists (select 1 from docs d where d.loja_id = o.id)
+      and not exists (select 1 from membros m where m.loja_id = o.id and m.user_id <> u);
+  end if;
   if u is not null and exists (select 1 from membros where user_id = u and loja_id <> l) then return 'ja_tem_loja'; end if;
   insert into convites (loja_id, email) values (l, e) on conflict do nothing;
   if u is not null then
