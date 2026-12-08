@@ -445,8 +445,35 @@ function renderDia() {
   const o = docDia(), q = o.entregas.reduce((s, e) => s + e.q, 0);
   $('#mTot').textContent = brl(o.total); $('#mFix').textContent = brl(o.diaria + eTot(o)); $('#mIfT').textContent = brl(o.ifood);
   $('#mDet').textContent = `Diária ${brl(o.diaria)} + ${q} avulsa${q === 1 ? '' : 's'} ${brl(eTot(o))}`;
-  renderMsg();
+  renderMsg(); renderEnt();
 }
+// Lista de entregas do dia (vem das vendas marcadas como entrega)
+const PAGN = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', ifood: 'iFood' };
+function bairroDe(v) {
+  if (v.bairro) return String(v.bairro);
+  const tx = (Array.isArray(v.itens) ? v.itens : []).map(i => String(i.nome || '')).find(n => /taxa de entrega/i.test(n));
+  const m = tx && tx.match(/\(([^)]+)\)/); if (m) return m[1].trim();
+  const t = nm(String(v.texto || '')), b = mcfg.bairros.find(x => t.includes(nm(x.nome))); return b ? String(b.nome) : 'Sem bairro';
+}
+function renderEnt() {
+  const d = mdt.value, lista = vendas.filter(v => v.data === d && (v.tipo === 'entrega' || v.bairro))
+    .map(v => ({ v, b: bairroDe(v) })).sort((a, b) => (+a.v.ts || 0) - (+b.v.ts || 0));
+  const sel = $('#mEntF'), atual = sel.value, bs = [...new Set(lista.map(x => x.b))].sort((a, b) => a.localeCompare(b));
+  sel.innerHTML = '<option value="">Todos os bairros</option>' + bs.map(b => `<option${b === atual ? ' selected' : ''}>${esc(b)}</option>`).join('');
+  const vis = lista.filter(x => !sel.value || x.b === sel.value);
+  $('#mEntN').textContent = '(' + lista.length + ')';
+  $('#mEnt').innerHTML = vis.length ? vis.map(({ v, b }) => {
+    const h = v.ts ? new Date(+v.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+    const pg = Object.entries(v.pagamento || {}).filter(([, x]) => +x > 0).map(([k]) => PAGN[k] || k).join(' + ') || 'a receber';
+    const cli = v.mesa || String(v.texto || '').split(/[:(,]/)[0];
+    return `<li><span class="hr">${esc(h)}</span><span><b>${esc(cli)}</b> · ${esc(b)}${v.canal === 'ifood' ? ' · iFood' : ''}<small>${esc(pg)} · ${esc(String(v.texto || ''))}</small></span><span class="num">${brl(v.total)}</span></li>`;
+  }).join('') : '<li class="mut">Nenhuma venda de entrega lançada neste dia.</li>';
+  const tot = vis.reduce((s, x) => s + (+x.v.total || 0), 0);
+  $('#mEntT').textContent = vis.length ? `${vis.length} entrega${vis.length === 1 ? '' : 's'} · ${brl(tot)} em pedidos` : '';
+}
+$('#mEntF').addEventListener('change', renderEnt);
+$('#mEntBox').open = localStorage.getItem('bc-entregas-aberto') !== '0';
+$('#mEntBox').addEventListener('toggle', () => localStorage.setItem('bc-entregas-aberto', $('#mEntBox').open ? '1' : '0'));
 function saldo() { return mdias.reduce((s, x) => s + mTot(x), 0) - mpags.reduce((s, p) => s + (+p.valor || 0), 0); }
 function renderMsg() {
   if (!dia) return; const o = docDia();
@@ -574,7 +601,7 @@ sub('fechamentos', a => { fechs = a; fLoad(); });
 if (DONO) sub('custos', a => { custos = Object.fromEntries(a.map(x => [x.id, x])); renderMenu(); });
 db.doc('cfg/geral').onSnapshot(s => { if (s.exists) { const v = +s.data().meta, t = +s.data().troco; if (v > 0 && v < 100) meta = v; if (t > 0 && t !== trocoPad) { trocoPad = t; fLoad(); } }
   if (document.activeElement !== $('#meta')) $('#meta').value = meta; render(); }, () => {});
-sub('vendas', a => { vendas = a; }); sub('despesas', a => { desp = a; });
+sub('vendas', a => { vendas = a; renderEnt(); }); sub('despesas', a => { desp = a; });
 sub('motodias', a => { mdias = a; if (!mDirty) carregaDia(); renderAcerto(); });
 sub('motopag', a => { mpags = a; renderAcerto(); renderMsg(); });
 db.doc('moto/config').onSnapshot(s => { if (s.exists) { const x = s.data(); mcfg = { diaria: +x.diaria || 0, bairros: Array.isArray(x.bairros) ? x.bairros : [] }; }
