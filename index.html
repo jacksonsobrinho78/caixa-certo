@@ -106,6 +106,11 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 .hl ul{list-style:none;margin:0;padding:0}.hl small{color:var(--mut);display:block}
 .del{background:transparent;border:1px solid var(--line);min-height:40px;padding:0 12px;font-weight:600}
 .del.arm{background:var(--red);color:#fff;border-color:var(--red)}
+.passos{margin:0 0 12px;padding-left:22px}.hl .passos li{display:list-item;padding:3px 0;border:0}
+.envia{display:grid;gap:10px;margin-top:4px;padding:12px;border-radius:12px;background:light-dark(#e3f5e9,#163322)}
+.zap{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:999px;background:#1f9d55;color:#fff;font-weight:800;text-decoration:none;padding:0 18px}
+.mini{min-height:40px;padding:0 12px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;border-radius:10px;text-decoration:none;color:var(--ink)}
+.st{display:inline-block;font-size:13px;border-radius:6px;padding:0 6px;margin-top:2px}.st.ok{background:light-dark(#e3f5e9,#163322);color:var(--ok)}.st.esp{background:#fff6d6;color:#7a5a00}
 .mn td input,.mn td select{min-height:40px;padding:6px 8px}.ml{display:none;font-size:13px;color:var(--mut)}
 @media(max-width:600px){.mn thead{display:none}.mn tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 48px;gap:6px;padding:10px 0;border-bottom:1px solid var(--line);align-items:end}
 .mn td{border:0;padding:0}.mn td:first-child,.mn td:nth-child(2){grid-column:1/-1}.mn td input{width:100%!important}.ml{display:block}}
@@ -177,7 +182,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 <header class="band top"><div class="wrap">
   <div class="tl"><h1 id="nomeLoja">Minha lanchonete</h1><button class="sair" type="button">Sair</button></div>
   <p id="hojeTxt">Caixa da lanchonete</p>
-  <nav class="vw" aria-label="Seções"><a href="#caixa" id="lkC" aria-current="page">Caixa</a><a href="#motoboy" id="lkM" class="so-dono">Motoboy</a></nav>
+  <nav class="vw" aria-label="Seções"><a href="#caixa" id="lkC" aria-current="page">Caixa</a><a href="#motoboy" id="lkM" class="so-dono">Motoboy</a><a href="#equipe" id="lkE" class="so-dono">Equipe</a></nav>
   <div class="tabs" id="tabs">
     <button data-p="hoje" aria-pressed="true">Hoje</button>
     <button data-p="7d" aria-pressed="false">7 dias</button>
@@ -245,16 +250,6 @@ th{font-size:13px;color:var(--mut);font-weight:600}
       <div class="row"><button class="sec" id="addM" style="flex:0 0 auto">+ Novo item</button>
         <label id="mFotoL" class="camb peq" hidden>Ler cardápio de uma foto<input type="file" id="mFoto" accept="image/*"></label></div>
       <p class="mut" id="mFotoMsg" role="status"></p></div>
-    <div class="card hl so-dono"><h2>Funcionários</h2>
-      <p class="mut" style="margin-top:0">Quem recebe por dia. "Trabalhou" lança a diária na data escolhida lá em cima.</p>
-      <ul id="eqL"></ul>
-      <div class="row" style="margin-top:10px"><input id="eqN" placeholder="Nome" aria-label="Nome do funcionário"><input id="eqD" type="number" step="0.01" inputmode="decimal" placeholder="Diária R$" aria-label="Diária"><button class="sec" id="eqAdd" style="flex:0 0 auto">Adicionar</button></div>
-      <p class="mut" id="eqMsg" role="status"></p></div>
-    <div class="card hl so-dono"><h2>Acesso de funcionários</h2>
-      <p class="mut" style="margin-top:0">Quem tem acesso lança vendas e fecha o caixa, mas <b>não vê</b> custos, despesas, lucro, diárias nem o motoboy.</p>
-      <ul id="acL"></ul>
-      <div class="row" style="margin-top:10px"><input id="acE" type="email" placeholder="E-mail do funcionário" aria-label="E-mail do funcionário"><button class="sec" id="acAdd" style="flex:0 0 auto">Dar acesso</button></div>
-      <p class="mut" id="acMsg" role="status">Depois, peça para a pessoa abrir o app e tocar em "Criar conta" com esse mesmo e-mail.</p></div>
   </div>
 </div></section>
 
@@ -328,6 +323,25 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     <label>Diária padrão (R$)<input id="cDia" type="number" step="0.01" inputmode="decimal"></label>
     <table style="margin-top:10px"><thead><tr><th>Bairro</th><th>Taxa R$</th><th></th></tr></thead><tbody id="cBai"></tbody></table>
     <div class="row" style="margin-top:10px"><button class="gho" id="cAdd">+ Bairro</button><button class="sec" id="cSal">Salvar tabela</button></div>
+  </div>
+</div></section>
+</div>
+<div id="vEquipe" hidden>
+<section class="band"><div class="wrap g2">
+  <div class="card hl conv"><h2>Dar acesso a alguém</h2>
+    <ol class="passos"><li>Digite o e-mail da pessoa e toque em <b>Convidar</b>.</li><li>Mande o convite pelo WhatsApp.</li><li>A pessoa abre o link, cria a conta com esse e-mail e já cai na sua lanchonete.</li></ol>
+    <div class="row"><input id="acE" type="email" inputmode="email" autocomplete="off" placeholder="E-mail da pessoa" aria-label="E-mail da pessoa"><button class="pri" id="acAdd" style="flex:0 0 auto">Convidar</button></div>
+    <p class="mut" id="acMsg" role="status"></p>
+    <div id="acEnv" class="envia" hidden><b id="acEnvT"></b>
+      <div class="row"><a id="acZap" class="zap" target="_blank" rel="noopener">Mandar pelo WhatsApp</a><button class="gho" id="acCop" type="button" style="flex:0 0 auto">Copiar mensagem</button></div></div>
+    <p class="mut" style="margin-bottom:0">Quem você convida lança vendas e fecha o caixa, mas <b>não vê</b> custos, despesas, lucro, diárias nem o motoboy.</p></div>
+  <div style="display:grid;gap:16px;align-content:start">
+    <div class="card hl"><h2>Quem tem acesso</h2><ul id="acL"></ul></div>
+    <div class="card hl so-dono"><h2>Diárias</h2>
+      <p class="mut" style="margin-top:0">Quem recebe por dia. Toque em "Trabalhou" para lançar a diária no dia escolhido na aba Caixa.</p>
+      <ul id="eqL"></ul>
+      <div class="row" style="margin-top:10px"><input id="eqN" placeholder="Nome" aria-label="Nome do funcionário"><input id="eqD" type="number" step="0.01" inputmode="decimal" placeholder="Diária R$" aria-label="Diária"><button class="sec" id="eqAdd" style="flex:0 0 auto">Adicionar</button></div>
+      <p class="mut" id="eqMsg" role="status"></p></div>
   </div>
 </div></section>
 </div>

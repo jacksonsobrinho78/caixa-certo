@@ -550,25 +550,50 @@ $('#mCalc').onclick = async () => {
   $('#mTxt').value = ''; agenda();
 };
 function rota() {
-  const m = DONO && location.hash === '#motoboy'; $('#vMoto').hidden = !m; $('#vCaixa').hidden = m; $('#tabs').hidden = m;
-  $('#lkC').toggleAttribute('aria-current', !m); $('#lkM').toggleAttribute('aria-current', m);
-  if (m) $('#lkM').setAttribute('aria-current', 'page'); else $('#lkC').setAttribute('aria-current', 'page');
+  const v = DONO && ['#motoboy', '#equipe'].includes(location.hash) ? location.hash.slice(1) : 'caixa';
+  $('#vCaixa').hidden = v !== 'caixa'; $('#vMoto').hidden = v !== 'motoboy'; $('#vEquipe').hidden = v !== 'equipe'; $('#tabs').hidden = v !== 'caixa';
+  [['#lkC', 'caixa'], ['#lkM', 'motoboy'], ['#lkE', 'equipe']].forEach(([s, n]) => { if (n === v) $(s).setAttribute('aria-current', 'page'); else $(s).removeAttribute('aria-current'); });
+  if (v === 'equipe') renderAc();
 }
 window.addEventListener('hashchange', rota); rota(); carregaDia(); renderAcerto(); renderCfg(); renderEq();
 
 // ---------- acesso de funcionários (só dono) ----------
+const LINK = location.origin + location.pathname;
+function textoConvite(email, jaEntrou) {
+  return jaEntrou
+    ? `Oi! Seu acesso ao caixa da ${NOME} está liberado no Bateu Caixa.
+
+É só abrir ${LINK} e entrar com o e-mail ${email}.`
+    : `Oi! Liberei pra você o caixa da ${NOME} no Bateu Caixa.
+
+1. Abra ${LINK}?criar
+2. Crie sua conta com o e-mail ${email}
+3. Confirme no e-mail que vai chegar (olhe também o Spam)
+
+Pronto, já vai abrir o caixa da ${NOME}.`;
+}
+const zap = t => 'https://wa.me/?text=' + encodeURIComponent(t);
+let acTexto = '';
 async function renderAc() {
   if (!DONO) return;
   if (!ctx.equipeApi) { $('#acL').innerHTML = '<li class="mut">Na demonstração não dá para convidar. Use "Ver como funcionário" na faixa amarela para ver como fica.</li>'; $('#acAdd').disabled = true; return; }
   try { const l = await ctx.equipeApi.listar();
-    $('#acL').innerHTML = l.length ? l.map(p => `<li><span>${esc(p.email)}<small>${p.entrou ? 'Já entrou no app' : 'Ainda não criou a conta'}</small></span><span></span><button class="del" data-acx="${esc(p.email)}">Tirar acesso</button></li>`).join('') : '<li class="mut">Ninguém além de você tem acesso.</li>'; }
+    $('#acL').innerHTML = l.length ? l.map(p => `<li><span>${esc(p.email)}<small><span class="st ${p.entrou ? 'ok">✓ Já está usando' : 'esp">Esperando criar a conta'}</span></small></span>`
+      + `<a class="gho mini" href="${zap(textoConvite(p.email, p.entrou))}" target="_blank" rel="noopener">${p.entrou ? 'Mandar link' : 'Reenviar'}</a>`
+      + `<button class="del" data-acx="${esc(p.email)}">Tirar acesso</button></li>`).join('') : '<li class="mut">Só você usa o app por enquanto.</li>'; }
   catch (e) { $('#acL').innerHTML = '<li class="mut">Não consegui carregar a lista.</li>'; }
 }
-const AC_MSG = { ok: 'Acesso liberado. Peça para a pessoa abrir o app e criar conta com esse e-mail.', email_invalido: 'E-mail inválido.', proprio: 'Esse é o seu próprio e-mail.', ja_tem_loja: 'Esse e-mail já tem uma lanchonete própria no app.' };
-$('#acAdd').onclick = async () => { const e = $('#acE').value.trim(); if (!e || !ctx.equipeApi) return; $('#acAdd').disabled = true;
-  try { const r = await ctx.equipeApi.convidar(e); $('#acMsg').textContent = AC_MSG[r] || 'Pronto.'; if (r === 'ok') $('#acE').value = ''; renderAc(); }
+const AC_MSG = { email_invalido: 'Esse e-mail parece errado. Confira e tente de novo.', proprio: 'Esse é o seu próprio e-mail.', ja_tem_loja: 'Esse e-mail já tem uma lanchonete própria com dados no app, então não dá para virar funcionário daqui. Use outro e-mail.' };
+$('#acAdd').onclick = async () => { const e = $('#acE').value.trim(); if (!e || !ctx.equipeApi) { $('#acE').focus(); return; } $('#acAdd').disabled = true; $('#acEnv').hidden = true;
+  try { const r = await ctx.equipeApi.convidar(e);
+    if (r === 'ok') { const l = await ctx.equipeApi.listar().catch(() => []), p = l.find(x => x.email === e.toLowerCase());
+      acTexto = textoConvite(e.toLowerCase(), p && p.entrou); $('#acZap').href = zap(acTexto);
+      $('#acEnvT').textContent = `Acesso liberado para ${e}. Agora mande o convite:`; $('#acEnv').hidden = false; $('#acMsg').textContent = ''; $('#acE').value = ''; renderAc(); }
+    else $('#acMsg').textContent = AC_MSG[r] || 'Não consegui liberar. Tente de novo.'; }
   catch (er) { $('#acMsg').textContent = 'Não consegui liberar. Tente de novo.'; }
   $('#acAdd').disabled = false; };
+$('#acE').addEventListener('keydown', e => { if (e.key === 'Enter') $('#acAdd').click(); });
+$('#acCop').onclick = async () => { try { await navigator.clipboard.writeText(acTexto); $('#acCop').textContent = 'Copiado!'; } catch (e) { $('#acCop').textContent = 'Não deu para copiar'; } setTimeout(() => { $('#acCop').textContent = 'Copiar mensagem'; }, 2500); };
 $('#acL').addEventListener('click', async e => { const b = e.target.closest('[data-acx]'); if (!b) return;
   if (!b.classList.contains('arm')) { b.classList.add('arm'); b.textContent = 'Confirmar'; setTimeout(() => { b.classList.remove('arm'); b.textContent = 'Tirar acesso'; }, 3000); return; }
   try { await ctx.equipeApi.remover(b.dataset.acx); $('#acMsg').textContent = 'Acesso removido.'; renderAc(); } catch (er) { $('#acMsg').textContent = 'Não consegui remover.'; } });
