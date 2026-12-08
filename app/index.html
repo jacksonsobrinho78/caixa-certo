@@ -128,6 +128,9 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 .saldo{background:#24170f;color:#fff;border-color:#24170f}.saldo .mut{color:#e4cdb5}
 .lst{list-style:none;margin:0;padding:0}.lst li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .lst li small{display:block;color:var(--mut)}
+.entbox{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.entbox summary{cursor:pointer;font-weight:800;min-height:32px;display:flex;align-items:center;gap:6px}
+.entbox .lst li{grid-template-columns:auto minmax(0,1fr) auto}.entbox .hr{font-weight:800;font-variant-numeric:tabular-nums}
 .tb td input{min-height:40px;padding:6px 8px}
 </style></head><body>
 
@@ -287,6 +290,12 @@ th{font-size:13px;color:var(--mut);font-weight:600}
       <tr><td>iFood</td><td class="num"><b id="mIfT">R$ 0,00</b></td></tr>
       <tr><td><b>Total do dia</b></td><td class="num"><span class="big" id="mTot">R$ 0,00</span></td></tr>
     </tbody></table>
+    <details id="mEntBox" class="entbox">
+      <summary>Entregas do dia <span id="mEntN" class="mut"></span></summary>
+      <label style="display:block;margin-top:8px">Filtrar por bairro<select id="mEntF"></select></label>
+      <ul class="lst" id="mEnt"></ul>
+      <p class="mut" id="mEntT" style="margin:8px 0 0"></p>
+    </details>
   </div>
   <div style="display:grid;gap:16px;align-content:start">
     <div class="card saldo">
