@@ -32,22 +32,46 @@ async function boot() {
   if (session) abrirLoja(); else tela('telaLogin');
 }
 
+let modoCriar = false;
+function modoLogin(criar) {
+  modoCriar = criar;
+  $('#lgTit').textContent = criar ? 'Criar conta' : 'Entrar';
+  $('#lgBtn').textContent = criar ? 'Criar minha conta' : 'Entrar';
+  $('#lgRepBox').hidden = !criar; $('#lgDica').hidden = !criar; $('#lgEsqueci').hidden = criar;
+  $('#lgPerg').textContent = criar ? 'Já tem conta?' : 'Ainda não tem conta?';
+  $('#lgTroca').textContent = criar ? 'Entrar na minha conta' : 'Criar conta grátis';
+  $('#lgSenha').autocomplete = criar ? 'new-password' : 'current-password';
+  $('#lgSenha2').value = ''; lgAviso(''); $('#lgEmail').focus();
+}
+$('#lgTroca').onclick = () => modoLogin(!modoCriar);
+$('#lgOlho').onclick = () => {
+  const ver = $('#lgSenha').type === 'password';
+  ['#lgSenha', '#lgSenha2'].forEach(q => { $(q).type = ver ? 'text' : 'password'; });
+  $('#lgOlho').textContent = ver ? 'Esconder' : 'Mostrar';
+  $('#lgOlho').setAttribute('aria-pressed', String(ver));
+  $('#lgOlho').setAttribute('aria-label', ver ? 'Esconder senha' : 'Mostrar senha');
+};
+if (new URLSearchParams(location.search).has('criar')) modoLogin(true);
+
 $('#lgForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const criar = e.submitter && e.submitter.id === 'lgCriar';
+  const criar = modoCriar;
   const email = $('#lgEmail').value.trim(), senha = $('#lgSenha').value;
   if (!/^\S+@\S+\.\S+$/.test(email)) return lgAviso('Digite um e-mail válido.');
-  if (senha.length < 6) return lgAviso('A senha precisa ter pelo menos 6 caracteres.');
+  if (senha.length < 6) return lgAviso('A senha precisa ter pelo menos 6 letras ou números.');
+  if (criar && senha !== $('#lgSenha2').value) return lgAviso('As duas senhas estão diferentes. Toque em Mostrar para conferir.');
   const bts = document.querySelectorAll('#lgForm button'); bts.forEach(b => { b.disabled = true; });
   lgAviso(criar ? 'Criando conta…' : 'Entrando…');
   try {
     if (criar) {
       const { data, error } = await sb.auth.signUp({ email, password: senha, options: { emailRedirectTo: location.origin + location.pathname } });
-      if (error) return lgAviso(/registered|already/i.test(error.message) ? 'Esse e-mail já tem conta. Toque em Entrar.' : 'Não consegui criar a conta.');
-      if (!data.session) return lgAviso('Enviamos um link para o seu e-mail. Abra o link para confirmar e depois entre aqui.');
+      if (error) return lgAviso(/registered|already/i.test(error.message) ? 'Esse e-mail já tem conta. Toque em "Entrar na minha conta".'
+        : /rate|limit/i.test(error.message) ? 'Muitas tentativas agora. Espere alguns minutos e tente de novo.'
+        : 'Não consegui criar a conta. Tente de novo em alguns minutos.');
+      if (!data.session) { modoLogin(false); $('#lgEmail').value = email; return lgAviso('Pronto! Enviamos um link para ' + email + '. Abra o e-mail (veja também Spam e Promoções), toque no link e depois entre aqui.'); }
     } else {
       const { error } = await sb.auth.signInWithPassword({ email, password: senha });
-      if (error) return lgAviso(/confirm/i.test(error.message) ? 'Confirme o e-mail primeiro (veja sua caixa de entrada).' : 'E-mail ou senha errados.');
+      if (error) return lgAviso(/confirm/i.test(error.message) ? 'Confirme o e-mail primeiro (veja a caixa de entrada, Spam e Promoções).' : 'E-mail ou senha errados.');
     }
     lgAviso(''); abrirLoja();
   } catch (err) { lgAviso('Sem conexão. Tente de novo.'); }

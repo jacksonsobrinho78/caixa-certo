@@ -32,6 +32,10 @@ input,select,textarea{font-size:16px;min-height:44px;border:1px solid var(--line
 .ent h1{font-size:40px;color:var(--red)}
 .ent .lk{background:none;color:var(--ink);text-decoration:underline;font-weight:600;padding:0;min-height:36px}
 #lgAviso,#ljAviso{min-height:1.5em;font-weight:600}
+.senhaBox{display:flex;gap:6px;margin-top:4px}.senhaBox input{flex:1;margin:0}
+.olho{background:var(--mus);color:#24170f;padding:0 12px;min-width:84px;font-weight:700}
+.dica{margin:0;font-size:14px;background:#fff6d6;border-radius:8px;padding:8px 10px}
+.troca{display:grid;gap:6px;text-align:center;border-top:1px solid var(--line);padding-top:12px}
 
 /* topo */
 .top{background:var(--red);color:#fff;padding-bottom:22px}
@@ -133,10 +137,18 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     <h1 class="nomeProd">Bateu Caixa</h1>
     <p class="mut" style="margin:0">Fale ou fotografe o que vendeu e gastou. O app soma e mostra o lucro do dia.</p>
     <div id="lgCampos" style="display:grid;gap:12px">
-      <label>E-mail<input id="lgEmail" type="email" autocomplete="email" required></label>
-      <label>Senha<input id="lgSenha" type="password" autocomplete="current-password" minlength="6" required></label>
-      <div class="row"><button class="pri" id="lgEntrar" type="submit">Entrar</button><button class="gho" id="lgCriar" type="submit">Criar conta</button></div>
+      <h2 id="lgTit" style="margin:0;font-size:22px">Entrar</h2>
+      <label>E-mail<input id="lgEmail" type="email" autocomplete="email" inputmode="email" required></label>
+      <label>Senha
+        <span class="senhaBox"><input id="lgSenha" type="password" autocomplete="current-password" minlength="6" required><button type="button" class="olho" id="lgOlho" aria-pressed="false" aria-label="Mostrar senha">Mostrar</button></span>
+      </label>
+      <label id="lgRepBox" hidden>Repita a senha
+        <span class="senhaBox"><input id="lgSenha2" type="password" autocomplete="new-password" minlength="6"></span>
+      </label>
+      <p id="lgDica" class="dica" hidden>Use pelo menos 6 letras ou números. Toque em <b>Mostrar</b> para conferir e tire um print ou anote a senha para não esquecer.</p>
+      <button class="pri" id="lgBtn" type="submit">Entrar</button>
       <button class="lk" id="lgEsqueci" type="button">Esqueci a senha</button>
+      <div class="troca"><span id="lgPerg">Ainda não tem conta?</span> <button class="sec" id="lgTroca" type="button">Criar conta grátis</button></div>
     </div>
     <div id="lgAviso" role="status"></div>
     <hr style="border:0;border-top:1px solid var(--line);width:100%">
