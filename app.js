@@ -10,7 +10,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const tela = t => { ['telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
+const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
 
@@ -28,8 +28,12 @@ async function boot() {
       if (s && s.length >= 6) { const { error } = await sb.auth.updateUser({ password: s }); alert(error ? 'Não consegui trocar a senha.' : 'Senha trocada!'); }
     }
   });
-  const { data: { session } } = await sb.auth.getSession();
-  if (session) abrirLoja(); else tela('telaLogin');
+  // Se o login não responder em 8 s, mostra a tela de entrar em vez de ficar em branco
+  const r = await comPrazo(sb.auth.getSession().catch(() => null), 8000);
+  const session = r && r !== 'prazo' && r.data ? r.data.session : null;
+  if (r === 'prazo') { limpaLogin(); tela('telaLogin'); return lgAviso('A conexão demorou. Entre de novo.'); }
+  if (session) abrirLoja().catch(() => { tela('telaLogin'); lgAviso('Não consegui abrir sua conta. Verifique a internet e tente de novo.'); });
+  else tela('telaLogin');
 }
 
 let modoCriar = false;
@@ -84,9 +88,13 @@ $('#lgEsqueci').onclick = async () => {
   lgAviso(error ? 'Não consegui enviar. Tente mais tarde.' : 'Se o e-mail tiver conta, chega um link para trocar a senha.');
 };
 $('#lgDemo').onclick = () => { location.search = '?demo'; };
+// Sair: apaga o login só neste aparelho, sem esperar o servidor (antes travava esperando a resposta)
+const limpaLogin = () => { try { Object.keys(localStorage).filter(k => /^sb-.*-auth-token/.test(k)).forEach(k => localStorage.removeItem(k)); } catch (e) {} };
+const comPrazo = (p, ms) => Promise.race([p, new Promise(ok => setTimeout(() => ok('prazo'), ms))]);
 document.querySelectorAll('.sair').forEach(b => { b.onclick = async () => {
-  if (sb && !new URLSearchParams(location.search).has('demo')) await sb.auth.signOut();
-  location.href = location.pathname;
+  b.disabled = true; b.textContent = 'Saindo…';
+  if (sb && !new URLSearchParams(location.search).has('demo')) { await comPrazo(sb.auth.signOut({ scope: 'local' }).catch(() => {}), 2500); limpaLogin(); }
+  location.replace(location.pathname);
 }; });
 
 async function abrirLoja() {
