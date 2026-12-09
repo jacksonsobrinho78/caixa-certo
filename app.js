@@ -317,8 +317,9 @@ async function encolher(f, lado) {
   return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(), 'image/jpeg', .85));
 }
 async function processar(t, img) {
-  const btn = $('#interp'); btn.disabled = true; msg(img ? 'Lendo o papel… (leva alguns segundos)' : 'Somando…');
-  let r = await ia(t, img); const viaIA = !!r;
+  const btn = $('#interp'), bl = btn.querySelector('span'); btn.disabled = true; bl.textContent = img ? 'Lendo o papel…' : 'Somando…';
+  msg(img ? 'Lendo o papel… (leva alguns segundos)' : 'Somando…');
+  let r = await ia(t, img).catch(() => null); const viaIA = !!r; bl.textContent = 'Enviar';
   if (!r && img) { btn.disabled = false; msg(ERR_IA[ultErr] || 'Não consegui ler a foto. Tente com mais luz e o papel reto, ou digite.'); return; }
   if (!r) r = local(t); btn.disabled = false;
   const byId = Object.fromEntries(menu.map(m => [m.id, m]));
@@ -327,8 +328,10 @@ async function processar(t, img) {
   const ds2 = (r.despesas || []).filter(d => nm(d.tipo) !== 'motoboy').map(d => ({ tipo: fixCat(d.tipo), descricao: String(d.descricao || ''), valor: +d.valor || 0 }));
   const dd = /^\d{4}-\d{2}-\d{2}$/.test(r.data || '') ? r.data : ($('#dt').value || hoje());
   pend = { data: dd, texto: t, itens, despesas: ds2 };
-  msg(itens.length || ds2.length ? (viaIA ? 'Confira e salve:' : (ERR_IA[ultErr] ? ERR_IA[ultErr] + ' ' : '') + 'Entendi assim (modo simples). Confira e salve:') : 'Não encontrei itens. Tente: "vendi 10 x-burguer e 5 refrigerante lata".');
+  msg(itens.length || ds2.length ? (viaIA ? 'Confira e toque em Salvar:' : (ERR_IA[ultErr] ? ERR_IA[ultErr] + ' ' : '') + 'Entendi assim (modo simples). Confira e toque em Salvar:') : 'Não encontrei itens. Tente: "vendi 10 x-burguer e 5 refrigerante lata".');
   renderPrev();
+  // Mostra a conferência na tela (no celular ela ficava escondida mais abaixo)
+  if (itens.length || ds2.length) $('#msg').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function renderPrev() {
@@ -343,7 +346,8 @@ function renderPrev() {
   </tbody></table>` : ''}
   <div class="row" style="margin-top:12px;justify-content:space-between"><span>Vendas <span class="tot">${brl(tv)}</span></span>${td ? `<span>Despesas <b>${brl(td)}</b></span>` : ''}</div>
   ${pend.itens.some(i => i.novo) ? '<p class="mut">Itens “novo” entram no cardápio com o preço que você colocar.</p>' : ''}
-  <div class="row"><button class="pri" id="salvar">Salvar lançamento</button><button class="gho" id="desc">Descartar</button></div>`;
+  <button class="svbt" id="salvar" style="margin-top:12px">✔ Salvar lançamento</button>
+  <div class="row" style="margin-top:8px;justify-content:center"><button class="gho" id="desc" style="flex:0 0 auto">Descartar</button></div>`;
 }
 $('#prev').addEventListener('change', e => { const t = e.target; if (!pend) return;
   if (t.dataset.dt !== undefined) pend.despesas[+t.dataset.dt].tipo = fixCat(t.value.trim() || 'Outros');
@@ -737,7 +741,8 @@ if (DI) {
   DI.onFinal(({ text }) => { const a = $('#' + dAlvo); a.value = (a.value ? a.value.trimEnd() + ' ' : '') + text; $(MIC[dAlvo][2]).textContent = '';
     a.dispatchEvent(new Event('input', { bubbles: true })); });
   DI.onState(({ state }) => { listening = state === 'listening'; const m = MIC[dAlvo]; $(m[0]).classList.toggle('on', listening);
-    $(m[1]).textContent = listening ? 'Parar' : 'Falar'; });
+    $(m[1]).textContent = listening ? 'Parar' : 'Falar';
+    if (!listening && dAlvo === 'txt' && $('#txt').value.trim() && !pend) msg('Terminou de falar? Toque em Enviar.'); });
 }
 if (S) { $('#cam').hidden = false; $('#mFotoL').hidden = false; }
 
