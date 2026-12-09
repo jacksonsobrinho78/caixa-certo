@@ -164,6 +164,16 @@ const TIPOS = { funcionario: 'Funcionário', motoboy: 'Motoboy', insumos: 'Insum
 const ERR_IA = { limite: 'Chegou no limite de leituras de hoje. Digite os itens ou tente amanhã.', bloqueada: 'Conta pausada: a leitura por IA está desligada.', ocupado: 'A leitura está ocupada agora. Tente de novo em instantes.' };
 let db = ctx.db, S = ctx.S, DI = null, listening = false, menu = [], vendas = [], desp = [], per = 'hoje', pend = null, ultErr = null;
 let mcfg = { diaria: 0, bairros: [] }, mdias = [], mpags = [], dia = null, mDirty = false, mQ = Promise.resolve(), mTm = null;
+// cfg/geral: o funcionário também lê. Guarda meta, troco, e uma cópia dos bairros/taxas e do WhatsApp do motoboy
+// (a aba Motoboy fica em moto/config, que o funcionário não vê). Sempre grava juntando com o que já existe.
+let geral = {}, geralOk = false, mcfgOk = false;
+const salvaGeral = patch => db.doc('cfg/geral').set(Object.assign({}, geral, patch));
+const bairrosEnt = () => (DONO && mcfgOk ? mcfg.bairros : (Array.isArray(geral.bairros) ? geral.bairros : [])).filter(b => b && String(b.nome || '').trim());
+function sincBairros() {
+  if (!DONO || !geralOk || !mcfgOk) return;
+  const b = mcfg.bairros.filter(x => x && x.nome).map(x => ({ nome: String(x.nome), taxa: +x.taxa || 0 }));
+  if (JSON.stringify(b) !== JSON.stringify(geral.bairros || [])) salvaGeral({ bairros: b }).catch(() => {});
+}
 const eTot = x => (Array.isArray(x.entregas) ? x.entregas : []).reduce((s, e) => s + (+e.q || 0) * (+e.t || 0), 0);
 const mTot = x => (+x.diaria || 0) + (+x.ifood || 0) + eTot(x);
 const msg = t => { $('#msg').textContent = t; };
@@ -250,7 +260,7 @@ $('#menu').addEventListener('change', async e => { const tr = e.target.closest('
   try { await db.doc('cardapio/' + id).set(o); if (c !== cst({ id })) await db.doc('custos/' + id).set({ custo: c }); } catch (err) { msg('Não salvou o item. Verifique a internet.'); } });
 $('#meta').value = meta;
 $('#meta').addEventListener('change', async e => { const v = Math.min(95, Math.max(1, +e.target.value || 65)); meta = v; e.target.value = v; render();
-  try { await db.doc('cfg/geral').set({ meta: v, troco: trocoPad }); } catch (err) {} });
+  try { await salvaGeral({ meta: v, troco: trocoPad }); } catch (err) {} });
 $('#addM').onclick = async () => { try { await db.collection('cardapio').add({ nome: 'Novo item', cat: 'lanche', preco: 0 }); } catch (e) { msg('Não consegui adicionar.'); } };
 
 document.addEventListener('click', async e => { const b = e.target.closest('[data-del]'); if (!b) return;
@@ -290,8 +300,18 @@ function local(t) {
 // Modo simples com vários pedidos: separa onde a pessoa disse "outro pedido", "pedido 2", "segundo pedido"…
 function localPedidos(t) {
   const blocos = String(t).split(/\b(?:outro pedido|pr[oó]ximo pedido|(?:primeiro|segundo|terceiro|quarto|quinto|sexto) pedido|pedido (?:n[uú]mero )?(?:\d+|um|dois|tr[eê]s|quatro|cinco|seis))\b[:,.]?/i).filter(s => s.trim());
-  const pedidos = [], despesas = [];
-  (blocos.length ? blocos : [t]).forEach(b => { const r = local(b); if (r.vendas.length) pedidos.push({ itens: r.vendas }); despesas.push(...r.despesas); });
+  const pedidos = [], despesas = [], bs = bairrosEnt().slice().sort((x, y) => nm(y.nome).length - nm(x.nome).length);
+  (blocos.length ? blocos : [t]).forEach(b => {
+    // bairro, forma de pagamento e "troco pra 50" saem do texto antes de procurar os itens
+    let base = String(b).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const bai = bs.find(x => nm(base).includes(nm(x.nome)));
+    if (bai) base = base.replace(new RegExp('(?:(?:entrega|entregar|leva|levar)\\s+)?(?:(?:no|na|pro|pra|para|em|ao)\\s+)?(?:bairro\\s+)?' + nm(bai.nome).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\W+')), ' ');
+    const pc = base.match(/(?:troco\s*(?:pra|para|de)|pag(?:a|ar|ou)\s*com|vai\s*(?:dar|pagar)\s*(?:com)?|nota\s*de)\s*(?:r\$\s*)?(\d+(?:[.,]\d+)?)/);
+    if (pc) base = base.replace(pc[0], ' ');
+    const pg = /\bpix\b/.test(base) ? 'pix' : /cartao|credito|debito/.test(base) ? 'cartao' : /dinheiro|troco/.test(base) || pc ? 'dinheiro' : null;
+    const r = local(base);
+    if (r.vendas.length) pedidos.push({ itens: r.vendas, bairro: bai ? bai.nome : null, pagamento: pg, pagaCom: pc ? parseFloat(pc[1].replace(',', '.')) : null });
+    despesas.push(...r.despesas); });
   return { pedidos, despesas };
 }
 async function pedirJSON(prompt, op) {
@@ -308,7 +328,9 @@ Extraia as vendas e as despesas. Converta números por extenso. Associe cada ite
 Despesas: categorias já usadas: ${catList().join(', ')}. Use a que servir; se nenhuma servir, crie uma categoria nova, curta e clara (ex.: "Embalagens", "Gás", "Manutenção"). O campo tipo é o NOME da categoria. Valores do motoboy NÃO entram aqui (são controlados numa aba própria): ignore-os.
 ${equipe.length ? 'Equipe paga por dia (se disser que a pessoa trabalhou, lance uma despesa tipo "Funcionário", descricao "Diária – Nome", valor da diária, a menos que diga outro valor): ' + equipe.map(p => p.nome + ' R$ ' + p.diaria).join('; ') + '.\n' : ''}Se a pessoa disse um dia ("ontem", "sábado"), devolva a data em AAAA-MM-DD, senão null.
 PEDIDOS: se a pessoa falou de pedidos, clientes, mesas ou entregas separados (ex.: "primeiro pedido… outro pedido…", "a mesa 2 pediu…", "pro João…"), devolva cada um como um item de "pedidos", na ordem em que foram ditos, com "rotulo" curto se ela deu um nome (ex.: "Mesa 2", "João", "iFood"), senão rotulo null. Se for uma lista única (o total do dia, um papel com tracinhos), devolva UM pedido só. Nunca junte nem some itens de pedidos diferentes. Inclua TODOS os itens citados, mesmo os que não estão no cardápio.
-Responda SÓ com JSON: {"data":null,"pedidos":[{"rotulo":null,"itens":[{"id":"...","nome":"...","categoria":"lanche","qtd":1,"preco":null}]}],"despesas":[{"tipo":"Insumos / mercado","descricao":"...","valor":0}]}`;
+Bairros de entrega cadastrados (nome | taxa): ${bairrosEnt().map(b => b.nome + ' | ' + (+b.taxa || 0)).join('; ') || '(nenhum)'}.
+Em CADA pedido informe também: "bairro" = se for entrega, o bairro cadastrado mais parecido com o que foi dito (se não houver parecido, escreva como foi dito); null se for retirada/balcão ou não disse. "endereco" = rua/número/referência se foi dito, senão null. "pagamento" = "dinheiro", "pix", "cartao", "ifood" ou null. "pagaCom" = quanto o cliente vai dar em dinheiro (ex.: "troco pra 50", "vai pagar com 100", "vai dar uma nota de 50") em número, senão null. NÃO coloque a taxa de entrega nem o troco como itens: o app soma a taxa pela tabela de bairros e calcula o troco.
+Responda SÓ com JSON: {"data":null,"pedidos":[{"rotulo":null,"bairro":null,"endereco":null,"pagamento":null,"pagaCom":null,"itens":[{"id":"...","nome":"...","categoria":"lanche","qtd":1,"preco":null}]}],"despesas":[{"tipo":"Insumos / mercado","descricao":"...","valor":0}]}`;
   try { return await pedirJSON(prompt, img ? { images: [img] } : {}); }
   catch (e) { ultErr = e && e.code; return null; }
 }
@@ -335,7 +357,7 @@ async function processar(t, img) {
     return m ? { nome: m.nome, cat: m.cat || 'outro', qtd: +v.qtd || 0, preco: +m.preco || 0, novo: false } : { nome: String(v.nome || 'Item'), cat: CATS[v.categoria] ? v.categoria : 'outro', qtd: +v.qtd || 0, preco: +v.preco || 0, novo: true }; };
   // A IA devolve "pedidos"; respostas no formato antigo ("vendas") viram um pedido só
   const brutos = Array.isArray(r.pedidos) ? r.pedidos : [{ itens: r.vendas || [] }];
-  const pedidos = brutos.map(p => ({ rot: String(p.rotulo || p.rot || '').slice(0, 40), itens: (Array.isArray(p.itens) ? p.itens : []).map(mapIt) })).filter(p => p.itens.length);
+  const pedidos = brutos.map(p => novoPed(p, (Array.isArray(p.itens) ? p.itens : []).map(mapIt))).filter(p => p.itens.length);
   const ds2 = (r.despesas || []).filter(d => nm(d.tipo) !== 'motoboy').map(d => ({ tipo: fixCat(d.tipo), descricao: String(d.descricao || ''), valor: +d.valor || 0 }));
   const dd = /^\d{4}-\d{2}-\d{2}$/.test(r.data || '') ? r.data : ($('#dt').value || hoje());
   const aviso = viaIA ? '' : S ? `A leitura inteligente não respondeu${ERR_IA[ultErr] ? ' (' + ERR_IA[ultErr] + ')' : ''}. Usei o modo simples, que erra mais com fala corrida e vários pedidos: confira item por item.`
@@ -347,7 +369,50 @@ async function processar(t, img) {
   $('#prev').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-const tP = p => p.itens.reduce((s, i) => s + (+i.qtd || 0) * (+i.preco || 0), 0);
+// ---------- entrega, pagamento e troco de cada pedido ----------
+const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão', ifood: 'iFood' };
+const ehTaxa = n => /taxa\s*(?:de\s*)?entrega|^entrega$|^taxa$/.test(nm(n));
+const acharBairro = n => { if (!n) return null; const bs = bairrosEnt(), k = nm(n);
+  return bs.find(x => nm(x.nome) === k) || bs.find(x => k.includes(nm(x.nome)) || nm(x.nome).includes(k)) || null; };
+function novoPed(p, itens) {
+  // se a leitura mandou a taxa como item, ela sai da lista e vira a entrega do pedido
+  const tx = itens.find(i => ehTaxa(i.nome)), m = tx && String(tx.nome).match(/\(([^)]+)\)/);
+  itens = itens.filter(i => !ehTaxa(i.nome));
+  const dito = String(p.bairro || (m && m[1]) || '').trim(), b = acharBairro(dito);
+  const ent = b ? { bairro: String(b.nome), taxa: +b.taxa || 0 } : dito ? { bairro: dito, taxa: tx ? +tx.preco || 0 : 0 } : null;
+  const pagaCom = +p.pagaCom > 0 ? +p.pagaCom : 0, pg = FORMAS[p.pagamento] ? p.pagamento : pagaCom ? 'dinheiro' : '';
+  return { rot: String(p.rotulo || p.rot || '').slice(0, 40), itens, ent, end: String(p.endereco || '').slice(0, 120), pg, pagaCom };
+}
+const tItens = p => p.itens.reduce((s, i) => s + (+i.qtd || 0) * (+i.preco || 0), 0);
+const tP = p => tItens(p) + (p.ent ? +p.ent.taxa || 0 : 0);
+const trocoDe = p => p.pg === 'dinheiro' && p.pagaCom > 0 ? Math.round((p.pagaCom - tP(p)) * 100) / 100 : null;
+function msgMoto(p) {
+  const L = ['*Entrega – ' + NOME + '*'];
+  if (p.rot) L.push('Cliente: ' + p.rot);
+  L.push('Bairro: ' + p.ent.bairro); if (p.end) L.push('Endereço: ' + p.end);
+  L.push(''); p.itens.filter(i => +i.qtd > 0 && String(i.nome).trim()).forEach(i => L.push(`${i.qtd} ${i.nome}`));
+  L.push('', `*Total a cobrar: ${brl(tP(p))}*` + (p.ent.taxa ? ` (já com ${brl(p.ent.taxa)} de entrega)` : ''));
+  const tr = trocoDe(p);
+  if (p.pg) L.push('Pagamento: ' + FORMAS[p.pg] + (tr != null ? ` – cliente paga com ${brl(p.pagaCom)}` : ''));
+  if (tr != null && tr > 0) L.push(`*Levar troco: ${brl(tr)}*`);
+  return L.join('\n');
+}
+const zapMoto = t => { let n = String(geral.zapMoto || '').replace(/\D/g, ''); if (n && n.length <= 11) n = '55' + n;
+  return 'https://wa.me/' + n + '?text=' + encodeURIComponent(t); };
+function blocoPed(p, pi) {
+  const bs = bairrosEnt(), tr = trocoDe(p), fora = p.ent && !bs.some(b => b.nome === p.ent.bairro);
+  return `<div class="pent">
+    <div class="pr2"><label>Cliente / mesa<input data-pr="${pi}" value="${esc(p.rot)}" placeholder="opcional"></label>
+      <label>Entrega<select data-pb="${pi}"><option value="">Retirada no balcão</option>${bs.map(b => `<option${p.ent && p.ent.bairro === b.nome ? ' selected' : ''}>${esc(b.nome)}</option>`).join('')}${fora ? `<option selected>${esc(p.ent.bairro)}</option>` : ''}</select></label></div>
+    ${!bs.length ? `<p class="mut" style="margin:4px 0">${DONO ? 'Para somar a taxa sozinho, cadastre os bairros e as taxas na aba Motoboy.' : 'Peça ao dono para cadastrar os bairros e as taxas de entrega.'}</p>` : ''}
+    ${fora ? `<p class="avs">O bairro "${esc(p.ent.bairro)}" não está na tabela: confira a taxa.</p>` : ''}
+    ${p.ent ? `<div class="pr2"><label>Taxa de entrega (R$)<input type="number" step="0.01" min="0" inputmode="decimal" data-pt="${pi}" value="${+p.ent.taxa || 0}"></label>
+      <label>Endereço<input data-pe="${pi}" value="${esc(p.end)}" placeholder="opcional"></label></div>` : ''}
+    <div class="pr2"><label>Pagamento<select data-pg="${pi}"><option value="">—</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}"${p.pg === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+      ${p.pg === 'dinheiro' ? `<label>Cliente paga com (R$)<input type="number" step="0.01" min="0" inputmode="decimal" data-pp="${pi}" value="${p.pagaCom || ''}" placeholder="ex.: 50"></label>` : '<span></span>'}</div>
+    ${tr != null ? `<p class="troco${tr < 0 ? ' neg' : ''}">${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta <b>' + brl(-tr) + '</b>: o valor dado é menor que o total'}</p>` : ''}
+  </div>`;
+}
 const itemVazio = () => ({ nome: '', cat: 'outro', qtd: 1, preco: 0, novo: true });
 function renderPrev() {
   const P = $('#prev'); if (!pend) { P.innerHTML = ''; return; }
@@ -367,7 +432,9 @@ function renderPrev() {
       <label>Preço<input type="number" step="0.01" inputmode="decimal" min="0" data-p="${pi}" data-i="${n}" data-f="preco" value="${i.preco}"></label>
       <b class="num">${brl(i.qtd * i.preco)}</b>
       <button class="x" data-rm="${pi}.${n}" aria-label="Tirar ${esc(i.nome || 'item')}">×</button></div>`).join('')}
-    <button class="gho mini" data-addi="${pi}" style="margin-top:8px">+ Adicionar item</button></div>`).join('')}
+    ${p.ent ? `<div class="itx"><span>Taxa de entrega (${esc(p.ent.bairro)})</span><b>${brl(+p.ent.taxa || 0)}</b></div>` : ''}
+    <button class="gho mini" data-addi="${pi}" style="margin-top:8px">+ Adicionar item</button>
+    ${blocoPed(p, pi)}</div>`).join('')}
   ${!ed && pend.pedidos.length ? '<button class="gho mini" data-addp style="margin:4px 0 8px">+ Outro pedido</button>' : ''}
   ${pend.despesas.length ? `<table style="margin-top:8px"><thead><tr><th>Despesa</th><th class="num">Valor</th><th></th></tr></thead><tbody>
   ${pend.despesas.map((d, n) => `<tr><td><input data-dt="${n}" list="dlTipos" value="${esc(d.tipo)}" aria-label="Categoria"><small class="mut" style="display:block">${esc(d.descricao)}${catList().some(c => nm(c) === nm(d.tipo)) ? '' : ' · <b>categoria nova</b>'}</small></td><td><input class="p" type="number" step="0.01" inputmode="decimal" data-d="${n}" value="${d.valor}" aria-label="Valor"></td><td><button class="x" data-rmd="${n}" aria-label="Tirar despesa">×</button></td></tr>`).join('')}
@@ -386,28 +453,43 @@ $('#prev').addEventListener('change', e => { const t = e.target; if (!pend) retu
       // escolheu do cardápio: pega nome e preço de lá; senão vira item novo
       if (m) Object.assign(it, { nome: m.nome, cat: m.cat || 'outro', preco: +m.preco || 0, novo: false }); else Object.assign(it, { nome: v, novo: true }); }
     else it[t.dataset.f] = Math.max(0, +t.value || 0); }
+  const P = k => pend.pedidos[+t.dataset[k]];
+  if (t.dataset.pr !== undefined) P('pr').rot = t.value.trim().slice(0, 40);
+  if (t.dataset.pb !== undefined) { const p = P('pb'), b = acharBairro(t.value);
+    p.ent = !t.value ? null : b ? { bairro: String(b.nome), taxa: +b.taxa || 0 } : { bairro: t.value, taxa: p.ent ? p.ent.taxa : 0 }; }
+  if (t.dataset.pt !== undefined && P('pt').ent) P('pt').ent.taxa = Math.max(0, +t.value || 0);
+  if (t.dataset.pe !== undefined) P('pe').end = t.value.trim().slice(0, 120);
+  if (t.dataset.pg !== undefined) P('pg').pg = t.value;
+  if (t.dataset.pp !== undefined) P('pp').pagaCom = Math.max(0, +t.value || 0);
   renderPrev(); });
-$('#prev').addEventListener('click', async e => { const t = e.target.closest('button'); if (!t || !pend) return;
+$('#prev').addEventListener('click', async e => { const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.fechaok !== undefined) { $('#prev').innerHTML = ''; return; }
+  if (!pend) return;
   if (t.dataset.rm) { const [pi, n] = t.dataset.rm.split('.').map(Number); pend.pedidos[pi].itens.splice(n, 1); renderPrev(); }
   else if (t.dataset.rmp !== undefined) { pend.pedidos.splice(+t.dataset.rmp, 1); renderPrev(); }
   else if (t.dataset.rmd !== undefined) { pend.despesas.splice(+t.dataset.rmd, 1); renderPrev(); }
   else if (t.dataset.addi !== undefined) { const pi = +t.dataset.addi; pend.pedidos[pi].itens.push(itemVazio()); renderPrev();
     $(`#prev [data-p="${pi}"][data-i="${pend.pedidos[pi].itens.length - 1}"][data-f="nome"]`).focus(); }
-  else if (t.dataset.addp !== undefined) { pend.pedidos.push({ rot: '', itens: [itemVazio()] }); renderPrev();
+  else if (t.dataset.addp !== undefined) { pend.pedidos.push(novoPed({}, [itemVazio()])); renderPrev();
     $(`#prev [data-p="${pend.pedidos.length - 1}"][data-i="0"][data-f="nome"]`).focus(); }
   else if (t.id === 'desc') { const ed = pend.editando; pend = null; renderPrev(); msg(ed ? 'Correção cancelada. Nada mudou.' : ''); }
   else if (t.id === 'salvar') salvar(t); });
 
 async function salvar(btn) {
   const ed = pend.editando;
-  const peds = pend.pedidos.map(p => ({ rot: p.rot, itens: p.itens.filter(i => i.qtd > 0 && String(i.nome).trim()) })).filter(p => p.itens.length);
+  const peds = pend.pedidos.map(p => Object.assign({}, p, { itens: p.itens.filter(i => i.qtd > 0 && String(i.nome).trim()) })).filter(p => p.itens.length);
   const ds = pend.despesas.filter(d => d.valor > 0);
   if (!peds.length && !ds.length) { msg(ed ? 'Ficou vazio. Para tirar esse lançamento, use o botão Apagar na lista.' : 'Não tem nada para salvar.'); return; }
   btn.disabled = true; msg('Salvando…');
   const ts = ed && ed.ts ? +ed.ts : Date.now();
   try {
-    for (const p of peds) await db.collection('vendas').add(Object.assign({ data: pend.data, texto: String(pend.texto || '').slice(0, 2000), ts,
-      itens: p.itens.map(i => ({ nome: i.nome, cat: i.cat, qtd: i.qtd, preco: i.preco })), total: tP(p) }, p.rot ? { rot: p.rot } : {}));
+    for (const p of peds) { const total = tP(p), tr = trocoDe(p);
+      // a taxa vira uma linha "Taxa de entrega (Bairro)": é assim que a aba Motoboy reconhece o bairro da entrega
+      const itens = p.itens.map(i => ({ nome: i.nome, cat: i.cat, qtd: i.qtd, preco: i.preco }))
+        .concat(p.ent && +p.ent.taxa > 0 ? [{ nome: `Taxa de entrega (${p.ent.bairro})`, cat: 'outro', qtd: 1, preco: +p.ent.taxa }] : []);
+      await db.collection('vendas').add(Object.assign({ data: pend.data, texto: String(pend.texto || '').slice(0, 2000), ts, itens, total },
+        p.rot ? { rot: p.rot, mesa: p.rot } : {}, p.ent ? { tipo: 'entrega', bairro: p.ent.bairro } : {}, p.end ? { endereco: p.end } : {},
+        p.pg ? { pagamento: { [p.pg]: total } } : {}, tr != null ? { pagaCom: p.pagaCom, troco: tr } : {})); }
     for (const d of ds) await db.collection('despesas').add({ data: pend.data, tipo: d.tipo, descricao: d.descricao, valor: d.valor, ts });
     const novos = new Map(); peds.forEach(p => p.itens.forEach(i => { if (i.novo && i.preco > 0 && !menu.some(m => nm(m.nome) === nm(i.nome))) novos.set(nm(i.nome), i); }));
     for (const i of novos.values()) await db.collection('cardapio').add({ nome: i.nome, cat: i.cat, preco: i.preco });
@@ -417,12 +499,23 @@ async function salvar(btn) {
   if (ed) { try { await db.doc(ed.k + '/' + ed.id).delete(); } catch (e) { aviso = ' Mas não consegui tirar o lançamento antigo: apague ele na lista.'; } }
   pend = null; renderPrev(); $('#txt').value = ''; $('#thumb').hidden = true;
   msg((ed ? 'Correção salva! ✔' : peds.length > 1 ? peds.length + ' pedidos salvos! ✔' : 'Salvo! ✔') + aviso + (!DONO && ds.length ? ' As despesas ficam visíveis só para o dono.' : ''));
+  // Depois de salvar: troco de cada pedido e o botão para mandar as entregas ao motoboy
+  const util = peds.filter(p => p.ent || trocoDe(p) != null);
+  if (util.length) $('#prev').innerHTML = `<div class="okbox">${util.map((p, i) => { const tr = trocoDe(p), nome = p.rot || (p.ent ? p.ent.bairro : 'Pedido ' + (i + 1));
+    return `<div class="okp"><span><b>${esc(nome)}</b> · ${brl(tP(p))}${tr != null ? `<small>${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta ' + brl(-tr)} (paga com ${brl(p.pagaCom)})</small>` : ''}</span>
+      ${p.ent ? `<a class="zap" href="${zapMoto(msgMoto(p))}" target="_blank" rel="noopener">Mandar pro motoboy</a>` : ''}</div>`; }).join('')}
+    ${util.some(p => p.ent) && !geral.zapMoto ? `<p class="mut" style="margin:6px 0 0">${DONO ? 'Dica: coloque o WhatsApp do motoboy na aba Motoboy (Tabela de bairros) para ir direto para ele.' : 'O WhatsApp vai perguntar para quem mandar.'}</p>` : ''}
+    <button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
 }
 // Corrigir um lançamento da lista: abre de novo na conferência
 $('#hist').addEventListener('click', e => { const b = e.target.closest('[data-ed]'); if (!b) return;
   const [k, id] = b.dataset.ed.split('/');
   if (k === 'vendas') { const v = vendas.find(x => x.id === id); if (!v) return;
-    pend = { data: v.data, texto: v.texto || '', pedidos: [{ rot: v.rot || '', itens: (v.itens || []).map(i => ({ nome: i.nome, cat: i.cat || 'outro', qtd: +i.qtd || 0, preco: +i.preco || 0, novo: false })) }], despesas: [], aviso: '', editando: { k, id, ts: v.ts } }; }
+    const its = (v.itens || []).map(i => ({ nome: i.nome, cat: i.cat || 'outro', qtd: +i.qtd || 0, preco: +i.preco || 0, novo: false }));
+    const p = novoPed({ rotulo: v.rot || v.mesa || '', bairro: v.bairro || '', endereco: v.endereco || '', pagamento: Object.keys(v.pagamento || {}).find(x => +v.pagamento[x] > 0), pagaCom: v.pagaCom }, its);
+    // a taxa guardada na venda vale mais que a da tabela (a tabela pode ter mudado depois)
+    const tx = its.find(i => ehTaxa(i.nome)); if (p.ent && tx) p.ent.taxa = +tx.preco || 0;
+    pend = { data: v.data, texto: v.texto || '', pedidos: [p], despesas: [], aviso: '', editando: { k, id, ts: v.ts } }; }
   else if (k === 'despesas') { const d = desp.find(x => x.id === id); if (!d) return;
     pend = { data: d.data, texto: '', pedidos: [], despesas: [{ tipo: fixCat(d.tipo), descricao: d.descricao || '', valor: +d.valor || 0 }], aviso: '', editando: { k, id, ts: d.ts } }; }
   else return;
@@ -560,7 +653,7 @@ $('#abBt').onclick = async () => {
   try {
     await db.doc('fechamentos/' + d).set(doc);
     abModo = null; $('#abTr').value = ''; abGLimpa(); $('#abMsg').textContent = ''; fDtMexido = false; fLoad(true);
-    if (v > 0 && v !== trocoPad) { trocoPad = v; db.doc('cfg/geral').set({ meta, troco: v }).catch(() => {}); }
+    if (v > 0 && v !== trocoPad) { trocoPad = v; salvaGeral({ meta, troco: v }).catch(() => {}); }
   } catch (e) { $('#abMsg').textContent = 'Não salvou. Verifique a internet e tente de novo.'; }
   $('#abBt').disabled = false;
 };
@@ -598,7 +691,7 @@ $('#fSal').onclick = async () => {
   const d = $('#fDt').value || hoje(), v = fVals(), agora = Date.now(); $('#fSal').disabled = true; fDtMexido = true;
   const doc = Object.assign({}, fechs.find(x => x.id === d) || {}, { data: d, ts: agora, fechadoTs: agora, fechadoPor: QUEM }, v); delete doc.id;
   try { await db.doc('fechamentos/' + d).set(doc); $('#fMsg').textContent = 'Salvo ✔ — separe ' + brl(v.troco) + ' de troco para amanhã.';
-    if (v.troco > 0 && v.troco !== trocoPad) { trocoPad = v.troco; await db.doc('cfg/geral').set({ meta, troco: trocoPad }); } }
+    if (v.troco > 0 && v.troco !== trocoPad) { trocoPad = v.troco; await salvaGeral({ meta, troco: trocoPad }); } }
   catch (e) { $('#fMsg').textContent = 'Não salvou. Verifique a internet.'; }
   $('#fSal').disabled = false;
 };
@@ -710,7 +803,8 @@ $('#cBai').addEventListener('input', e => { const t = e.target; if (t.dataset.c 
 $('#cBai').addEventListener('click', e => { const b = e.target.closest('[data-cx]'); if (!b) return; cEdit.splice(+b.dataset.cx, 1); drawCfg(); });
 $('#cAdd').onclick = () => { cEdit.push({ nome: '', taxa: 0 }); drawCfg(); const l = $('#cBai').querySelector('tr:last-child input'); if (l) l.focus(); };
 $('#cSal').onclick = async () => { const o = { diaria: +$('#cDia').value || 0, bairros: cEdit.filter(b => b.nome.trim()).map(b => ({ nome: b.nome.trim(), taxa: b.taxa })) };
-  $('#cSal').disabled = true; try { await db.doc('moto/config').set(o); $('#cSal').textContent = 'Salvo ✔'; setTimeout(() => { $('#cSal').textContent = 'Salvar tabela'; }, 2000); } catch (e) { $('#cSal').textContent = 'Erro – tente de novo'; } $('#cSal').disabled = false; };
+  $('#cSal').disabled = true; try { await db.doc('moto/config').set(o);
+    await salvaGeral({ bairros: o.bairros.map(b => ({ nome: b.nome, taxa: +b.taxa || 0 })), zapMoto: $('#cZap').value.replace(/[^\d+ ()-]/g, '').trim() }); $('#cSal').textContent = 'Salvo ✔'; setTimeout(() => { $('#cSal').textContent = 'Salvar tabela'; }, 2000); } catch (e) { $('#cSal').textContent = 'Erro – tente de novo'; } $('#cSal').disabled = false; };
 function mLocal(t) {
   const s = nm(t), r = { entregas: {}, ifood: null };
   const N = '(\\d+|' + Object.keys(NUM).join('|') + ')', val = x => parseFloat(String(x).replace(',', '.')) || NUM[x] || 0;
@@ -814,13 +908,15 @@ sub('cardapio', a => { menu = a.sort((x, y) => Object.keys(CATS).indexOf(x.cat) 
 db.doc('cfg/equipe').onSnapshot(s => { const p = s.exists ? s.data().pessoas : null; equipe = Array.isArray(p) ? p.filter(x => x && x.nome && +x.diaria > 0).map(x => ({ nome: String(x.nome), diaria: +x.diaria })) : []; renderEq(); }, () => {});
 sub('fechamentos', a => { fechs = a; fLoad(); });
 if (DONO) sub('custos', a => { custos = Object.fromEntries(a.map(x => [x.id, x])); renderMenu(); });
-db.doc('cfg/geral').onSnapshot(s => { if (s.exists) { const v = +s.data().meta, t = +s.data().troco; if (v > 0 && v < 100) meta = v; if (t > 0 && t !== trocoPad) { trocoPad = t; fLoad(); } }
+db.doc('cfg/geral').onSnapshot(s => { geral = s.exists ? Object.assign({}, s.data()) : {}; geralOk = true; sincBairros();
+  if (document.activeElement !== $('#cZap')) $('#cZap').value = geral.zapMoto || '';
+  if (s.exists) { const v = +s.data().meta, t = +s.data().troco; if (v > 0 && v < 100) meta = v; if (t > 0 && t !== trocoPad) { trocoPad = t; fLoad(); } }
   if (document.activeElement !== $('#meta')) $('#meta').value = meta; render(); }, () => {});
 sub('vendas', a => { vendas = a; renderEnt(); }); sub('despesas', a => { desp = a; });
 sub('motodias', a => { mdias = a; if (!mDirty) carregaDia(); renderAcerto(); });
 sub('motopag', a => { mpags = a; renderAcerto(); renderMsg(); });
 db.doc('moto/config').onSnapshot(s => { if (s.exists) { const x = s.data(); mcfg = { diaria: +x.diaria || 0, bairros: Array.isArray(x.bairros) ? x.bairros : [] }; }
-  renderCfg(); if (!mDirty) carregaDia(); }, () => {});
+  mcfgOk = true; sincBairros(); renderCfg(); if (!mDirty) carregaDia(); }, () => {});
 // Ao voltar para o app (ex.: lançou em outro celular), busca de novo
 let ultimaVolta = Date.now();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - ultimaVolta > 30000 && !mDirty && !pend) { ultimaVolta = Date.now(); db.recarregar().catch(() => {}); } });
