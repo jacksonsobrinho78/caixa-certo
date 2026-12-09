@@ -229,11 +229,11 @@ function render() {
       <td class="num">${v.q || ''}</td><td class="num">${l == null ? '—' : brl(l)}</td></tr>`; }).join('');
   $('#mgRes').textContent = (comC.length ? `Lucro bruto dos produtos no período: ${brl(lb)}${rc ? ' (margem média ' + Math.round(lb / rc * 100) + '%)' : ''}. ` : '') +
     (menu.length - comC.length ? `${menu.length - comC.length} item(ns) ainda sem custo — preencha no cardápio.` : '');
-  const H = [...V.map(v => ({ k: 'vendas', id: v.id, data: v.data, ts: +v.ts || 0, t: 'Vendas: ' + (v.itens || []).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), val: sumV(v) })),
+  const H = [...V.map(v => ({ k: 'vendas', id: v.id, data: v.data, ts: +v.ts || 0, t: (v.rot ? 'Pedido ' + v.rot : 'Vendas') + ': ' + (v.itens || []).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), val: sumV(v) })),
     ...D.map(x => ({ k: 'despesas', id: x.id, data: x.data, ts: +x.ts || 0, t: fixCat(x.tipo) + (x.descricao ? ' – ' + x.descricao : ''), val: -(+x.valor || 0) })),
     ...M.map(x => ({ k: 'motodias', id: x.id, data: x.data, ts: +x.ts || 0, t: 'Motoboy do dia (diária, iFood e entregas)', val: -mTot(x) }))]
     .filter(h => DONO || h.k === 'vendas').sort((x, y) => String(y.data).localeCompare(String(x.data)) || y.ts - x.ts).slice(0, 60);
-  $('#hist').innerHTML = H.length ? H.map(h => `<li><span>${esc(h.t)}<small>${br(h.data)}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></li>`).join('') : '<li class="mut">Nada lançado ainda neste período.</li>';
+  $('#hist').innerHTML = H.length ? H.map(h => `<li><span>${esc(h.t)}<small>${br(h.data)}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`).join('') : '<li class="mut">Nada lançado ainda neste período.</li>';
 }
 
 function renderMenu() {
@@ -287,6 +287,13 @@ function local(t) {
     out.vendas.push(it ? { id: it.id, nome: it.nome, qtd: n } : { nome: p.replace(m[1], '').replace(/^(vendi|vendemos|saiu|sairam)\s*/, '').trim(), qtd: n, categoria: 'outro' }); });
   return out;
 }
+// Modo simples com vários pedidos: separa onde a pessoa disse "outro pedido", "pedido 2", "segundo pedido"…
+function localPedidos(t) {
+  const blocos = String(t).split(/\b(?:outro pedido|pr[oó]ximo pedido|(?:primeiro|segundo|terceiro|quarto|quinto|sexto) pedido|pedido (?:n[uú]mero )?(?:\d+|um|dois|tr[eê]s|quatro|cinco|seis))\b[:,.]?/i).filter(s => s.trim());
+  const pedidos = [], despesas = [];
+  (blocos.length ? blocos : [t]).forEach(b => { const r = local(b); if (r.vendas.length) pedidos.push({ itens: r.vendas }); despesas.push(...r.despesas); });
+  return { pedidos, despesas };
+}
 async function pedirJSON(prompt, op) {
   const o = await S(prompt, op); const j = String(o.text).match(/\{[\s\S]*\}/); return j ? JSON.parse(j[0]) : null;
 }
@@ -300,7 +307,8 @@ Hoje é ${hoje()}.
 Extraia as vendas e as despesas. Converta números por extenso. Associe cada item vendido ao item do cardápio mais parecido (ex.: "xis bacon" = "X-Bacon", "coca" = refrigerante lata); se não existir no cardápio, use id null, invente um nome curto e diga a categoria (dog, lanche, combo, porcao, bebida, doce ou outro), preço null se não foi dito. Valor de venda informado explicitamente (ex.: "fiz 300 de lanche") vira um item com qtd 1 e preco igual ao valor.
 Despesas: categorias já usadas: ${catList().join(', ')}. Use a que servir; se nenhuma servir, crie uma categoria nova, curta e clara (ex.: "Embalagens", "Gás", "Manutenção"). O campo tipo é o NOME da categoria. Valores do motoboy NÃO entram aqui (são controlados numa aba própria): ignore-os.
 ${equipe.length ? 'Equipe paga por dia (se disser que a pessoa trabalhou, lance uma despesa tipo "Funcionário", descricao "Diária – Nome", valor da diária, a menos que diga outro valor): ' + equipe.map(p => p.nome + ' R$ ' + p.diaria).join('; ') + '.\n' : ''}Se a pessoa disse um dia ("ontem", "sábado"), devolva a data em AAAA-MM-DD, senão null.
-Responda SÓ com JSON: {"data":null,"vendas":[{"id":"...","nome":"...","categoria":"lanche","qtd":1,"preco":null}],"despesas":[{"tipo":"Insumos / mercado","descricao":"...","valor":0}]}`;
+PEDIDOS: se a pessoa falou de pedidos, clientes, mesas ou entregas separados (ex.: "primeiro pedido… outro pedido…", "a mesa 2 pediu…", "pro João…"), devolva cada um como um item de "pedidos", na ordem em que foram ditos, com "rotulo" curto se ela deu um nome (ex.: "Mesa 2", "João", "iFood"), senão rotulo null. Se for uma lista única (o total do dia, um papel com tracinhos), devolva UM pedido só. Nunca junte nem some itens de pedidos diferentes. Inclua TODOS os itens citados, mesmo os que não estão no cardápio.
+Responda SÓ com JSON: {"data":null,"pedidos":[{"rotulo":null,"itens":[{"id":"...","nome":"...","categoria":"lanche","qtd":1,"preco":null}]}],"despesas":[{"tipo":"Insumos / mercado","descricao":"...","valor":0}]}`;
   try { return await pedirJSON(prompt, img ? { images: [img] } : {}); }
   catch (e) { ultErr = e && e.code; return null; }
 }
@@ -321,53 +329,104 @@ async function processar(t, img) {
   msg(img ? 'Lendo o papel… (leva alguns segundos)' : 'Somando…');
   let r = await ia(t, img).catch(() => null); const viaIA = !!r; bl.textContent = 'Enviar';
   if (!r && img) { btn.disabled = false; msg(ERR_IA[ultErr] || 'Não consegui ler a foto. Tente com mais luz e o papel reto, ou digite.'); return; }
-  if (!r) r = local(t); btn.disabled = false;
+  if (!r) r = localPedidos(t); btn.disabled = false;
   const byId = Object.fromEntries(menu.map(m => [m.id, m]));
-  const itens = (r.vendas || []).map(v => { const m = (v.id && byId[v.id]) || menu.find(x => nm(x.nome) === nm(v.nome));
-    return m ? { nome: m.nome, cat: m.cat || 'outro', qtd: +v.qtd || 0, preco: +m.preco || 0, novo: false } : { nome: String(v.nome || 'Item'), cat: CATS[v.categoria] ? v.categoria : 'outro', qtd: +v.qtd || 0, preco: +v.preco || 0, novo: true }; });
+  const mapIt = v => { const m = (v.id && byId[v.id]) || menu.find(x => nm(x.nome) === nm(v.nome));
+    return m ? { nome: m.nome, cat: m.cat || 'outro', qtd: +v.qtd || 0, preco: +m.preco || 0, novo: false } : { nome: String(v.nome || 'Item'), cat: CATS[v.categoria] ? v.categoria : 'outro', qtd: +v.qtd || 0, preco: +v.preco || 0, novo: true }; };
+  // A IA devolve "pedidos"; respostas no formato antigo ("vendas") viram um pedido só
+  const brutos = Array.isArray(r.pedidos) ? r.pedidos : [{ itens: r.vendas || [] }];
+  const pedidos = brutos.map(p => ({ rot: String(p.rotulo || p.rot || '').slice(0, 40), itens: (Array.isArray(p.itens) ? p.itens : []).map(mapIt) })).filter(p => p.itens.length);
   const ds2 = (r.despesas || []).filter(d => nm(d.tipo) !== 'motoboy').map(d => ({ tipo: fixCat(d.tipo), descricao: String(d.descricao || ''), valor: +d.valor || 0 }));
   const dd = /^\d{4}-\d{2}-\d{2}$/.test(r.data || '') ? r.data : ($('#dt').value || hoje());
-  pend = { data: dd, texto: t, itens, despesas: ds2 };
-  msg(itens.length || ds2.length ? (viaIA ? 'Confira e toque em Salvar:' : (ERR_IA[ultErr] ? ERR_IA[ultErr] + ' ' : '') + 'Entendi assim (modo simples). Confira e toque em Salvar:') : 'Não encontrei itens. Tente: "vendi 10 x-burguer e 5 refrigerante lata".');
-  renderPrev();
+  const aviso = viaIA ? '' : S ? `A leitura inteligente não respondeu${ERR_IA[ultErr] ? ' (' + ERR_IA[ultErr] + ')' : ''}. Usei o modo simples, que erra mais com fala corrida e vários pedidos: confira item por item.`
+    : 'Demonstração: aqui a leitura é a simples, sem IA. Confira item por item.';
+  if (!pedidos.length && !ds2.length) { pend = null; renderPrev(); msg('Não encontrei itens. Tente: "vendi 10 x-burguer e 5 refrigerante lata".'); return; }
+  pend = { data: dd, texto: t, pedidos, despesas: ds2, aviso, editando: null };
+  msg(''); renderPrev();
   // Mostra a conferência na tela (no celular ela ficava escondida mais abaixo)
-  if (itens.length || ds2.length) $('#msg').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('#prev').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+const tP = p => p.itens.reduce((s, i) => s + (+i.qtd || 0) * (+i.preco || 0), 0);
+const itemVazio = () => ({ nome: '', cat: 'outro', qtd: 1, preco: 0, novo: true });
 function renderPrev() {
   const P = $('#prev'); if (!pend) { P.innerHTML = ''; return; }
-  const tv = pend.itens.reduce((s, i) => s + i.qtd * i.preco, 0), td = pend.despesas.reduce((s, d) => s + d.valor, 0);
-  P.innerHTML = `<p class="mut" style="margin:4px 0">Data: <b>${br(pend.data)}</b></p>
-  ${pend.itens.length ? `<div class="scroll"><table><thead><tr><th>Vendido</th><th>Qtd</th><th>Preço</th><th class="num">Total</th><th></th></tr></thead><tbody>
-  ${pend.itens.map((i, n) => `<tr><td>${esc(i.nome)}${i.novo ? '<span class="novo">novo</span>' : ''}</td><td><input class="q" type="number" inputmode="numeric" data-i="${n}" data-f="qtd" value="${i.qtd}" aria-label="Quantidade"></td><td><input class="p" type="number" step="0.01" inputmode="decimal" data-i="${n}" data-f="preco" value="${i.preco}" aria-label="Preço"></td><td class="num">${brl(i.qtd * i.preco)}</td><td><button class="x" data-rm="i${n}" aria-label="Tirar">×</button></td></tr>`).join('')}
-  </tbody></table></div>` : ''}
+  const ed = pend.editando, varios = pend.pedidos.length > 1, nP = pend.pedidos.filter(p => tP(p) > 0).length;
+  const tv = pend.pedidos.reduce((s, p) => s + tP(p), 0), td = pend.despesas.reduce((s, d) => s + d.valor, 0);
+  const temNovo = pend.pedidos.some(p => p.itens.some(i => i.novo && i.nome));
+  P.innerHTML = `<datalist id="dlMenu">${menu.map(m => `<option value="${esc(m.nome)}">`).join('')}</datalist>
+  ${ed ? '<p class="edt">Corrigindo um lançamento. Mude o que precisar e toque em <b>Salvar correção</b>.</p>' : '<h3 class="pvt">Confira antes de salvar</h3>'}
+  ${pend.aviso ? `<p class="avs">${esc(pend.aviso)}</p>` : ''}
+  ${pend.texto && !ed ? `<div class="ouv"><small>O que você mandou (escrito ou falado):</small>${esc(pend.texto)}</div>` : ''}
+  <label class="pdt">Data do lançamento <input type="date" data-pdata value="${esc(pend.data)}"></label>
+  ${pend.pedidos.map((p, pi) => `<div class="ped">
+    ${varios ? `<div class="pedh"><b>Pedido ${pi + 1}${p.rot ? ' · ' + esc(p.rot) : ''}</b><span>${brl(tP(p))}</span><button class="x" data-rmp="${pi}" aria-label="Tirar o pedido ${pi + 1}">×</button></div>` : ''}
+    ${p.itens.map((i, n) => `<div class="it">
+      <div class="inw"><input data-p="${pi}" data-i="${n}" data-f="nome" list="dlMenu" value="${esc(i.nome)}" placeholder="Nome do item" aria-label="Item">${i.novo && i.nome ? '<span class="novo">novo</span>' : ''}</div>
+      <label>Qtd<input type="number" inputmode="numeric" min="0" data-p="${pi}" data-i="${n}" data-f="qtd" value="${i.qtd}"></label>
+      <label>Preço<input type="number" step="0.01" inputmode="decimal" min="0" data-p="${pi}" data-i="${n}" data-f="preco" value="${i.preco}"></label>
+      <b class="num">${brl(i.qtd * i.preco)}</b>
+      <button class="x" data-rm="${pi}.${n}" aria-label="Tirar ${esc(i.nome || 'item')}">×</button></div>`).join('')}
+    <button class="gho mini" data-addi="${pi}" style="margin-top:8px">+ Adicionar item</button></div>`).join('')}
+  ${!ed && pend.pedidos.length ? '<button class="gho mini" data-addp style="margin:4px 0 8px">+ Outro pedido</button>' : ''}
   ${pend.despesas.length ? `<table style="margin-top:8px"><thead><tr><th>Despesa</th><th class="num">Valor</th><th></th></tr></thead><tbody>
-  ${pend.despesas.map((d, n) => `<tr><td><input data-dt="${n}" list="dlTipos" value="${esc(d.tipo)}" aria-label="Categoria"><small class="mut" style="display:block">${esc(d.descricao)}${catList().some(c => nm(c) === nm(d.tipo)) ? '' : ' · <b>categoria nova</b>'}</small></td><td><input class="p" type="number" step="0.01" inputmode="decimal" data-d="${n}" value="${d.valor}" aria-label="Valor"></td><td><button class="x" data-rm="d${n}" aria-label="Tirar">×</button></td></tr>`).join('')}
+  ${pend.despesas.map((d, n) => `<tr><td><input data-dt="${n}" list="dlTipos" value="${esc(d.tipo)}" aria-label="Categoria"><small class="mut" style="display:block">${esc(d.descricao)}${catList().some(c => nm(c) === nm(d.tipo)) ? '' : ' · <b>categoria nova</b>'}</small></td><td><input class="p" type="number" step="0.01" inputmode="decimal" data-d="${n}" value="${d.valor}" aria-label="Valor"></td><td><button class="x" data-rmd="${n}" aria-label="Tirar despesa">×</button></td></tr>`).join('')}
   </tbody></table>` : ''}
-  <div class="row" style="margin-top:12px;justify-content:space-between"><span>Vendas <span class="tot">${brl(tv)}</span></span>${td ? `<span>Despesas <b>${brl(td)}</b></span>` : ''}</div>
-  ${pend.itens.some(i => i.novo) ? '<p class="mut">Itens “novo” entram no cardápio com o preço que você colocar.</p>' : ''}
-  <button class="svbt" id="salvar" style="margin-top:12px">✔ Salvar lançamento</button>
-  <div class="row" style="margin-top:8px;justify-content:center"><button class="gho" id="desc" style="flex:0 0 auto">Descartar</button></div>`;
+  <div class="row" style="margin-top:12px;justify-content:space-between">${pend.pedidos.length ? `<span>Vendas <span class="tot">${brl(tv)}</span>${varios ? ` <small class="mut">(${nP} pedido${nP === 1 ? '' : 's'})</small>` : ''}</span>` : ''}${td ? `<span>Despesas <b>${brl(td)}</b></span>` : ''}</div>
+  ${temNovo ? '<p class="mut">Itens “novo” entram no cardápio com o preço que você colocar.</p>' : ''}
+  <button class="svbt" id="salvar" style="margin-top:12px">${ed ? '✔ Salvar correção' : nP > 1 ? `✔ Salvar ${nP} pedidos` : '✔ Salvar lançamento'}</button>
+  <div class="row" style="margin-top:8px;justify-content:center"><button class="gho" id="desc" style="flex:0 0 auto">${ed ? 'Cancelar correção' : 'Descartar'}</button></div>`;
 }
 $('#prev').addEventListener('change', e => { const t = e.target; if (!pend) return;
+  if (t.dataset.pdata !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(t.value)) pend.data = t.value;
   if (t.dataset.dt !== undefined) pend.despesas[+t.dataset.dt].tipo = fixCat(t.value.trim() || 'Outros');
-  if (t.dataset.i !== undefined) pend.itens[+t.dataset.i][t.dataset.f] = +t.value || 0;
-  if (t.dataset.d !== undefined) pend.despesas[+t.dataset.d].valor = +t.value || 0; renderPrev(); });
-$('#prev').addEventListener('click', async e => { const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.rm) { const k = t.dataset.rm; (k[0] === 'i' ? pend.itens : pend.despesas).splice(+k.slice(1), 1); renderPrev(); }
-  else if (t.id === 'desc') { pend = null; renderPrev(); msg(''); }
+  if (t.dataset.d !== undefined) pend.despesas[+t.dataset.d].valor = +t.value || 0;
+  if (t.dataset.i !== undefined) { const it = pend.pedidos[+t.dataset.p].itens[+t.dataset.i];
+    if (t.dataset.f === 'nome') { const v = t.value.trim(), m = menu.find(x => nm(x.nome) === nm(v));
+      // escolheu do cardápio: pega nome e preço de lá; senão vira item novo
+      if (m) Object.assign(it, { nome: m.nome, cat: m.cat || 'outro', preco: +m.preco || 0, novo: false }); else Object.assign(it, { nome: v, novo: true }); }
+    else it[t.dataset.f] = Math.max(0, +t.value || 0); }
+  renderPrev(); });
+$('#prev').addEventListener('click', async e => { const t = e.target.closest('button'); if (!t || !pend) return;
+  if (t.dataset.rm) { const [pi, n] = t.dataset.rm.split('.').map(Number); pend.pedidos[pi].itens.splice(n, 1); renderPrev(); }
+  else if (t.dataset.rmp !== undefined) { pend.pedidos.splice(+t.dataset.rmp, 1); renderPrev(); }
+  else if (t.dataset.rmd !== undefined) { pend.despesas.splice(+t.dataset.rmd, 1); renderPrev(); }
+  else if (t.dataset.addi !== undefined) { const pi = +t.dataset.addi; pend.pedidos[pi].itens.push(itemVazio()); renderPrev();
+    $(`#prev [data-p="${pi}"][data-i="${pend.pedidos[pi].itens.length - 1}"][data-f="nome"]`).focus(); }
+  else if (t.dataset.addp !== undefined) { pend.pedidos.push({ rot: '', itens: [itemVazio()] }); renderPrev();
+    $(`#prev [data-p="${pend.pedidos.length - 1}"][data-i="0"][data-f="nome"]`).focus(); }
+  else if (t.id === 'desc') { const ed = pend.editando; pend = null; renderPrev(); msg(ed ? 'Correção cancelada. Nada mudou.' : ''); }
   else if (t.id === 'salvar') salvar(t); });
 
 async function salvar(btn) {
+  const ed = pend.editando;
+  const peds = pend.pedidos.map(p => ({ rot: p.rot, itens: p.itens.filter(i => i.qtd > 0 && String(i.nome).trim()) })).filter(p => p.itens.length);
+  const ds = pend.despesas.filter(d => d.valor > 0);
+  if (!peds.length && !ds.length) { msg(ed ? 'Ficou vazio. Para tirar esse lançamento, use o botão Apagar na lista.' : 'Não tem nada para salvar.'); return; }
   btn.disabled = true; msg('Salvando…');
-  try { const it = pend.itens.filter(i => i.qtd > 0);
-    if (it.length) await db.collection('vendas').add({ data: pend.data, texto: pend.texto.slice(0, 2000), ts: Date.now(), itens: it.map(i => ({ nome: i.nome, cat: i.cat, qtd: i.qtd, preco: i.preco })), total: it.reduce((s, i) => s + i.qtd * i.preco, 0) });
-    for (const d of pend.despesas.filter(d => d.valor > 0)) await db.collection('despesas').add({ data: pend.data, tipo: d.tipo, descricao: d.descricao, valor: d.valor, ts: Date.now() });
-    for (const i of it.filter(i => i.novo && i.preco > 0 && !menu.some(m => nm(m.nome) === nm(i.nome)))) await db.collection('cardapio').add({ nome: i.nome, cat: i.cat, preco: i.preco });
-    const tinhaDesp = pend.despesas.some(d => d.valor > 0);
-    pend = null; renderPrev(); $('#txt').value = ''; $('#thumb').hidden = true; msg('Salvo! ✔' + (!DONO && tinhaDesp ? ' As despesas ficam visíveis só para o dono.' : '')); }
-  catch (e) { btn.disabled = false; msg('Não salvou. Verifique a internet e tente de novo.'); }
+  const ts = ed && ed.ts ? +ed.ts : Date.now();
+  try {
+    for (const p of peds) await db.collection('vendas').add(Object.assign({ data: pend.data, texto: String(pend.texto || '').slice(0, 2000), ts,
+      itens: p.itens.map(i => ({ nome: i.nome, cat: i.cat, qtd: i.qtd, preco: i.preco })), total: tP(p) }, p.rot ? { rot: p.rot } : {}));
+    for (const d of ds) await db.collection('despesas').add({ data: pend.data, tipo: d.tipo, descricao: d.descricao, valor: d.valor, ts });
+    const novos = new Map(); peds.forEach(p => p.itens.forEach(i => { if (i.novo && i.preco > 0 && !menu.some(m => nm(m.nome) === nm(i.nome))) novos.set(nm(i.nome), i); }));
+    for (const i of novos.values()) await db.collection('cardapio').add({ nome: i.nome, cat: i.cat, preco: i.preco });
+  } catch (e) { btn.disabled = false; msg('Não salvou. Verifique a internet e tente de novo.'); return; }
+  // Correção: o novo já está salvo; agora tira o antigo
+  let aviso = '';
+  if (ed) { try { await db.doc(ed.k + '/' + ed.id).delete(); } catch (e) { aviso = ' Mas não consegui tirar o lançamento antigo: apague ele na lista.'; } }
+  pend = null; renderPrev(); $('#txt').value = ''; $('#thumb').hidden = true;
+  msg((ed ? 'Correção salva! ✔' : peds.length > 1 ? peds.length + ' pedidos salvos! ✔' : 'Salvo! ✔') + aviso + (!DONO && ds.length ? ' As despesas ficam visíveis só para o dono.' : ''));
 }
+// Corrigir um lançamento da lista: abre de novo na conferência
+$('#hist').addEventListener('click', e => { const b = e.target.closest('[data-ed]'); if (!b) return;
+  const [k, id] = b.dataset.ed.split('/');
+  if (k === 'vendas') { const v = vendas.find(x => x.id === id); if (!v) return;
+    pend = { data: v.data, texto: v.texto || '', pedidos: [{ rot: v.rot || '', itens: (v.itens || []).map(i => ({ nome: i.nome, cat: i.cat || 'outro', qtd: +i.qtd || 0, preco: +i.preco || 0, novo: false })) }], despesas: [], aviso: '', editando: { k, id, ts: v.ts } }; }
+  else if (k === 'despesas') { const d = desp.find(x => x.id === id); if (!d) return;
+    pend = { data: d.data, texto: '', pedidos: [], despesas: [{ tipo: fixCat(d.tipo), descricao: d.descricao || '', valor: +d.valor || 0 }], aviso: '', editando: { k, id, ts: d.ts } }; }
+  else return;
+  msg(''); renderPrev(); $('#prev').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 $('#limpar').onclick = () => { $('#txt').value = ''; $('#thumb').hidden = true; $('#part').textContent = ''; pend = null; renderPrev(); msg(''); };
 
 // ---------- cardápio por foto ----------
