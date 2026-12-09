@@ -342,7 +342,7 @@ Despesas: categorias já usadas: ${catList().join(', ')}. Use a que servir; se n
 ${equipe.length ? 'Equipe paga por dia (se disser que a pessoa trabalhou, lance uma despesa tipo "Funcionário", descricao "Diária – Nome", valor da diária, a menos que diga outro valor): ' + equipe.map(p => p.nome + ' R$ ' + p.diaria).join('; ') + '.\n' : ''}Se a pessoa disse um dia ("ontem", "sábado"), devolva a data em AAAA-MM-DD, senão null.
 PEDIDOS: se a pessoa falou de pedidos, clientes, mesas ou entregas separados (ex.: "primeiro pedido… outro pedido…", "a mesa 2 pediu…", "pro João…"), devolva cada um como um item de "pedidos", na ordem em que foram ditos, com "rotulo" curto se ela deu um nome (ex.: "Mesa 2", "João", "iFood"), senão rotulo null. Se for uma lista única (o total do dia, um papel com tracinhos), devolva UM pedido só. Nunca junte nem some itens de pedidos diferentes. Inclua TODOS os itens citados, mesmo os que não estão no cardápio.
 Bairros de entrega cadastrados (nome | taxa): ${bairrosEnt().map(b => b.nome + ' | ' + (+b.taxa || 0)).join('; ') || '(nenhum)'}.
-ENTREGA: palavras como "entrega", "entregar", "levar", "manda pro", "no bairro", ou o nome de um bairro indicam que o pedido é de entrega. O nome do bairro e do cliente podem vir com erro de transcrição (ex.: "Magalhãs" = "Magalhães"). "pedido da Ingrid" = rotulo "Ingrid".
+ENTREGA: palavras como "entrega", "entregar", "levar", "manda pro", "no bairro", ou o nome de um bairro indicam que o pedido é de entrega. O nome do bairro e do cliente podem vir com erro de transcrição (ex.: "Magalhãs" = "Magalhães"). "pedido da Ingrid" = rotulo "Ingrid". Se disser só "fora" (fora da cidade) e houver um bairro "Fora" na lista, use "Fora", a menos que diga o nome de um lugar da lista.
 Em CADA pedido informe também: "bairro" = se for entrega, o bairro cadastrado mais parecido com o que foi dito (se não houver parecido, escreva como foi dito); null se for retirada/balcão ou não disse. "endereco" = rua/número/referência se foi dito, senão null. "pagamento" = "dinheiro", "pix", "cartao", "ifood" ou null. "pagaCom" = quanto o cliente vai dar em dinheiro (ex.: "troco pra 50", "vai pagar com 100", "vai dar uma nota de 50") em número, senão null. NÃO coloque a taxa de entrega nem o troco como itens: o app soma a taxa pela tabela de bairros e calcula o troco.
 Responda SÓ com JSON: {"data":null,"pedidos":[{"rotulo":null,"bairro":null,"endereco":null,"pagamento":null,"pagaCom":null,"itens":[{"id":"...","nome":"...","categoria":"lanche","qtd":1,"preco":null}]}],"despesas":[{"tipo":"Insumos / mercado","descricao":"...","valor":0}]}`;
   try { return await pedirJSON(prompt, img ? { images: [img] } : {}); }
@@ -438,7 +438,7 @@ function blocoPed(p, pi) {
     <div class="pr2"><label>Cliente / mesa<input data-pr="${pi}" value="${esc(p.rot)}" placeholder="opcional"></label>
       <label>Entrega<select data-pb="${pi}"><option value="">Retirada no balcão</option>${bs.map(b => `<option${p.ent && p.ent.bairro === b.nome ? ' selected' : ''}>${esc(b.nome)}</option>`).join('')}${fora ? `<option selected>${esc(p.ent.bairro)}</option>` : ''}</select></label></div>
     ${!bs.length ? `<p class="mut" style="margin:4px 0">${DONO ? 'Para somar a taxa sozinho, cadastre os bairros e as taxas na aba Motoboy.' : 'Peça ao dono para cadastrar os bairros e as taxas de entrega.'}</p>` : ''}
-    ${fora ? `<p class="avs">O bairro "${esc(p.ent.bairro)}" não está na tabela: confira a taxa.</p>` : ''}
+    ${fora ? `<p class="avs">O bairro "${esc(p.ent.bairro)}" não está na tabela: confira a taxa.</p>` : p.ent && !(+p.ent.taxa) ? '<p class="avs">Digite a taxa de entrega cobrada do cliente.</p>' : ''}
     ${p.ent ? `<div class="pr2"><label>Taxa de entrega (R$)<input type="number" step="0.01" min="0" inputmode="decimal" data-pt="${pi}" value="${+p.ent.taxa || 0}"></label>
       <label>Endereço<input data-pe="${pi}" value="${esc(p.end)}" placeholder="opcional"></label></div>` : ''}
     <div class="pr2"><label>Pagamento<select data-pg="${pi}"><option value="">—</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}"${p.pg === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -737,25 +737,27 @@ function fPie(a, b) {
 
 // ---------- motoboy ----------
 const mdt = $('#mdt'); mdt.value = hoje(); $('#pDt').value = hoje();
+const rep = b => !b ? 0 : (b.repasse !== undefined && b.repasse !== null && b.repasse !== '') ? (+b.repasse || 0) : (+b.taxa || 0);
 const dw = s => new Date(s + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
 function carregaDia() {
   const d = mdt.value, f = mdias.find(x => x.id === d || x.data === d), ent = {};
   if (f) (Array.isArray(f.entregas) ? f.entregas : []).forEach(e => { ent[String(e.b)] = { q: +e.q || 0, t: +e.t || 0 }; });
-  dia = f ? { diaria: +f.diaria || 0, ifood: +f.ifood || 0, obs: String(f.obs || ''), ent } : { diaria: +mcfg.diaria || 0, ifood: 0, obs: '', ent };
+  dia = f ? { diaria: +f.diaria || 0, ifood: +f.ifood || 0, obs: String(f.obs || ''), ent, auto: f.auto === true } : { diaria: +mcfg.diaria || 0, ifood: 0, obs: '', ent, auto: true };
   $('#mDia').value = dia.diaria; $('#mIf').value = dia.ifood || ''; $('#mObs').value = dia.obs;
   $('#mst').textContent = f ? 'Dia já lançado' : 'Dia ainda não lançado'; renderDia();
 }
 function docDia() {
   const e = Object.entries(dia.ent).filter(([, x]) => x.q > 0).map(([b, x]) => ({ b, q: x.q, t: x.t }));
-  const o = { data: mdt.value, diaria: dia.diaria, ifood: dia.ifood, obs: dia.obs, entregas: e, ts: Date.now() }; o.total = mTot(o); return o;
+  const o = { data: mdt.value, diaria: dia.diaria, ifood: dia.ifood, obs: dia.obs, entregas: e, auto: !!dia.auto, ts: Date.now() }; o.total = mTot(o); return o;
 }
 function renderDia() {
   if (!dia) return;
   const nomes = [...mcfg.bairros.map(b => String(b.nome)), ...Object.keys(dia.ent).filter(n => !mcfg.bairros.some(b => b.nome === n))];
-  $('#mBai').innerHTML = nomes.map(n => { const b = mcfg.bairros.find(x => x.nome === n), e = dia.ent[n] || { q: 0, t: b ? +b.taxa || 0 : 0 };
+  $('#mBai').innerHTML = nomes.map(n => { const b = mcfg.bairros.find(x => x.nome === n), e = dia.ent[n] || { q: 0, t: rep(b) };
     return `<div class="bai"><span><b>${esc(n)}</b><small>${brl(e.t)} por entrega</small></span><span class="num">${e.q ? brl(e.q * e.t) : ''}</span>
     <span class="stp"><button class="mn" data-st="-1" data-b="${esc(n)}" aria-label="Menos uma em ${esc(n)}">−</button><b>${e.q}</b><button data-st="1" data-b="${esc(n)}" aria-label="Mais uma em ${esc(n)}">+</button></span></div>`; }).join('') || '<p class="mut">Cadastre os bairros na tabela (mais abaixo).</p>';
   const o = docDia(), q = o.entregas.reduce((s, e) => s + e.q, 0);
+  $('#mAuto').innerHTML = dia.auto ? 'Contando sozinho pelos pedidos de entrega lançados no caixa.' : 'Ajustado à mão. <button class="gho mini" id="mVolta">Voltar a contar pelos pedidos</button>';
   $('#mTot').textContent = brl(o.total); $('#mFix').textContent = brl(o.diaria + eTot(o)); $('#mIfT').textContent = brl(o.ifood);
   $('#mDet').textContent = `Diária ${brl(o.diaria)} + ${q} avulsa${q === 1 ? '' : 's'} ${brl(eTot(o))}`;
   renderMsg(); renderEnt();
@@ -784,6 +786,34 @@ function renderEnt() {
   const tot = vis.reduce((s, x) => s + (+x.v.total || 0), 0);
   $('#mEntT').textContent = vis.length ? `${vis.length} entrega${vis.length === 1 ? '' : 's'} · ${brl(tot)} em pedidos` : '';
 }
+// ---------- o dia do motoboy conta sozinho pelos pedidos de entrega ----------
+// Cada pedido de entrega = 1 entrega no bairro, paga pelo repasse da tabela. Bairro fora da tabela usa o repasse do "Fora".
+// Só o dono grava (o funcionário não mexe na aba Motoboy). Dia ajustado à mão (auto=false) não é mexido.
+let vendasOk = false, mdiasOk = false, smTm = null;
+function contaPedidos(d) {
+  const cont = {}, fora = mcfg.bairros.find(x => nm(x.nome) === 'fora');
+  vendas.filter(v => v.data === d && (v.tipo === 'entrega' || v.bairro)).forEach(v => {
+    const dito = bairroDe(v); if (dito === 'Sem bairro') return;
+    const c = acharBairro(dito), nome = c ? String(c.nome) : dito;
+    (cont[nome] = cont[nome] || { q: 0, t: c ? rep(c) : rep(fora) }).q++; });
+  return cont;
+}
+function sincMoto() { if (!DONO || !mcfgOk || !vendasOk || !mdiasOk) return; clearTimeout(smTm); smTm = setTimeout(rodaSinc, 600); }
+async function rodaSinc() {
+  const lim = ds(new Date(Date.now() - 40 * 864e5)), ord = a => a.sort((x, y) => x.b.localeCompare(y.b));
+  const dias = new Set(vendas.filter(v => (v.tipo === 'entrega' || v.bairro) && String(v.data) >= lim).map(v => v.data));
+  mdias.filter(x => x.auto === true && String(x.data) >= lim).forEach(x => dias.add(x.data)); // pedido apagado: conta de novo
+  for (const d of dias) {
+    if (mDirty && d === mdt.value) continue;
+    const f = mdias.find(x => x.data === d); if (f && f.auto !== true) continue;
+    const entregas = ord(Object.entries(contaPedidos(d)).map(([b, x]) => ({ b, q: x.q, t: x.t })));
+    const antes = f ? ord((f.entregas || []).map(e => ({ b: String(e.b), q: +e.q || 0, t: +e.t || 0 }))) : null;
+    if ((antes && JSON.stringify(antes) === JSON.stringify(entregas)) || (!f && !entregas.length)) continue;
+    const o = Object.assign({ diaria: +mcfg.diaria || 0, ifood: 0, obs: '' }, f || {}, { data: d, entregas, auto: true, ts: Date.now() }); delete o.id; o.total = mTot(o);
+    try { await db.doc('motodias/' + d).set(o); } catch (e) { /* tenta de novo na próxima mudança */ }
+  }
+}
+$('#mAuto').addEventListener('click', e => { if (!e.target.closest('#mVolta') || !dia) return; dia.auto = true; dia.ent = contaPedidos(mdt.value); agenda(); });
 $('#mEntF').addEventListener('change', renderEnt);
 $('#mEntBox').open = localStorage.getItem('bc-entregas-aberto') !== '0';
 $('#mEntBox').addEventListener('toggle', () => localStorage.setItem('bc-entregas-aberto', $('#mEntBox').open ? '1' : '0'));
@@ -804,7 +834,7 @@ function salvaDia() {
     .catch(() => { mDirty = false; $('#mst').textContent = 'Não salvou. Verifique a internet.'; });
 }
 $('#mBai').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b || !dia) return; const n = b.dataset.b;
-  const c = mcfg.bairros.find(x => x.nome === n), cur = dia.ent[n] || { q: 0, t: c ? +c.taxa || 0 : 0 };
+  const c = mcfg.bairros.find(x => x.nome === n), cur = dia.ent[n] || { q: 0, t: rep(c) }; dia.auto = false;
   cur.q = Math.max(0, cur.q + (+b.dataset.st)); if (cur.q === 0 && !dia.ent[n]) return; dia.ent[n] = cur; agenda(); });
 $('#mDia').addEventListener('input', e => { dia.diaria = +e.target.value || 0; agenda(); });
 $('#mIf').addEventListener('input', e => { dia.ifood = +e.target.value || 0; agenda(); });
@@ -830,12 +860,12 @@ $('#pAdd').onclick = async () => { const v = +$('#pVal').value; if (!(v > 0)) { 
   try { await db.collection('motopag').add({ data: $('#pDt').value || hoje(), valor: v, obs: $('#pObs').value.trim(), ts: Date.now() }); $('#pVal').value = ''; $('#pObs').value = ''; }
   catch (e) { $('#mUlt').textContent = 'Não registrou o pagamento. Verifique a internet.'; } };
 let cEdit = [];
-function renderCfg() { if ($('#cBai').contains(document.activeElement)) return; cEdit = mcfg.bairros.map(b => ({ nome: String(b.nome), taxa: +b.taxa || 0 })); $('#cDia').value = mcfg.diaria; drawCfg(); }
-function drawCfg() { $('#cBai').innerHTML = cEdit.map((b, i) => `<tr><td><input data-c="${i}" data-f="nome" value="${esc(b.nome)}" aria-label="Bairro"></td><td><input data-c="${i}" data-f="taxa" type="number" step="0.01" inputmode="decimal" value="${b.taxa}" style="width:90px" aria-label="Taxa"></td><td><button class="x" data-cx="${i}" aria-label="Tirar bairro">×</button></td></tr>`).join(''); }
-$('#cBai').addEventListener('input', e => { const t = e.target; if (t.dataset.c === undefined) return; const b = cEdit[+t.dataset.c]; b[t.dataset.f] = t.dataset.f === 'taxa' ? (+t.value || 0) : t.value; });
+function renderCfg() { if ($('#cBai').contains(document.activeElement)) return; cEdit = mcfg.bairros.map(b => ({ nome: String(b.nome), taxa: +b.taxa || 0, repasse: rep(b) })); $('#cDia').value = mcfg.diaria; drawCfg(); }
+function drawCfg() { $('#cBai').innerHTML = cEdit.map((b, i) => `<tr><td><input data-c="${i}" data-f="nome" value="${esc(b.nome)}" aria-label="Bairro"></td><td><input data-c="${i}" data-f="taxa" type="number" step="0.01" inputmode="decimal" value="${b.taxa}" style="width:80px" aria-label="Cobra do cliente em ${esc(b.nome)}"></td><td><input data-c="${i}" data-f="repasse" type="number" step="0.01" inputmode="decimal" value="${b.repasse}" style="width:80px" aria-label="Repasse ao motoboy em ${esc(b.nome)}"></td><td><button class="x" data-cx="${i}" aria-label="Tirar bairro">×</button></td></tr>`).join(''); }
+$('#cBai').addEventListener('input', e => { const t = e.target; if (t.dataset.c === undefined) return; const b = cEdit[+t.dataset.c]; b[t.dataset.f] = t.dataset.f === 'nome' ? t.value : (+t.value || 0); });
 $('#cBai').addEventListener('click', e => { const b = e.target.closest('[data-cx]'); if (!b) return; cEdit.splice(+b.dataset.cx, 1); drawCfg(); });
-$('#cAdd').onclick = () => { cEdit.push({ nome: '', taxa: 0 }); drawCfg(); const l = $('#cBai').querySelector('tr:last-child input'); if (l) l.focus(); };
-$('#cSal').onclick = async () => { const o = { diaria: +$('#cDia').value || 0, bairros: cEdit.filter(b => b.nome.trim()).map(b => ({ nome: b.nome.trim(), taxa: b.taxa })) };
+$('#cAdd').onclick = () => { cEdit.push({ nome: '', taxa: 0, repasse: 0 }); drawCfg(); const l = $('#cBai').querySelector('tr:last-child input'); if (l) l.focus(); };
+$('#cSal').onclick = async () => { const o = { diaria: +$('#cDia').value || 0, bairros: cEdit.filter(b => b.nome.trim()).map(b => ({ nome: b.nome.trim(), taxa: +b.taxa || 0, repasse: +b.repasse || 0 })) };
   $('#cSal').disabled = true; try { await db.doc('moto/config').set(o);
     await salvaGeral({ bairros: o.bairros.map(b => ({ nome: b.nome, taxa: +b.taxa || 0 })), zapMoto: $('#cZap').value.replace(/[^\d+ ()-]/g, '').trim() }); $('#cSal').textContent = 'Salvo ✔'; setTimeout(() => { $('#cSal').textContent = 'Salvar tabela'; }, 2000); } catch (e) { $('#cSal').textContent = 'Erro – tente de novo'; } $('#cSal').disabled = false; };
 function mLocal(t) {
@@ -858,9 +888,9 @@ $('#mCalc').onclick = async () => {
   const r = mLocal(t); const temLocal = Object.keys(r.entregas).length || r.ifood != null;
   const r2 = temLocal ? r : ((await mIA(t)) || r); b.disabled = false; // o modo simples resolve o comum sem gastar IA
   const ent = {}; let n = 0; Object.entries(r2.entregas || {}).forEach(([k, q]) => { const c = mcfg.bairros.find(x => nm(x.nome) === nm(k)); q = Math.max(0, Math.round(+q || 0));
-    if (c && q) { ent[c.nome] = { q, t: +c.taxa || 0 }; n++; } });
+    if (c && q) { ent[c.nome] = { q, t: rep(c) }; n++; } });
   if (!n && r2.ifood == null) { $('#mst').textContent = 'Não entendi. Ex.: "Centro 5, Bairro Norte 2, iFood 64".'; return; }
-  dia.ent = ent; if (r2.ifood != null) { dia.ifood = +r2.ifood || 0; $('#mIf').value = dia.ifood; }
+  dia.ent = ent; dia.auto = false; if (r2.ifood != null) { dia.ifood = +r2.ifood || 0; $('#mIf').value = dia.ifood; }
   $('#mTxt').value = ''; agenda();
 };
 function rota() {
@@ -955,11 +985,11 @@ db.doc('cfg/geral').onSnapshot(s => { geral = s.exists ? Object.assign({}, s.dat
   if (document.activeElement !== $('#cZap')) $('#cZap').value = geral.zapMoto || '';
   if (s.exists) { const v = +s.data().meta, t = +s.data().troco; if (v > 0 && v < 100) meta = v; if (t > 0 && t !== trocoPad) { trocoPad = t; fLoad(); } }
   if (document.activeElement !== $('#meta')) $('#meta').value = meta; render(); }, () => {});
-sub('vendas', a => { vendas = a; renderEnt(); }); sub('despesas', a => { desp = a; });
-sub('motodias', a => { mdias = a; if (!mDirty) carregaDia(); renderAcerto(); });
+sub('vendas', a => { vendas = a; vendasOk = true; renderEnt(); sincMoto(); }); sub('despesas', a => { desp = a; });
+sub('motodias', a => { mdias = a; mdiasOk = true; if (!mDirty) carregaDia(); renderAcerto(); sincMoto(); });
 sub('motopag', a => { mpags = a; renderAcerto(); renderMsg(); });
 db.doc('moto/config').onSnapshot(s => { if (s.exists) { const x = s.data(); mcfg = { diaria: +x.diaria || 0, bairros: Array.isArray(x.bairros) ? x.bairros : [] }; }
-  mcfgOk = true; sincBairros(); renderCfg(); if (!mDirty) carregaDia(); }, () => {});
+  mcfgOk = true; sincBairros(); sincMoto(); renderCfg(); if (!mDirty) carregaDia(); }, () => {});
 // Ao voltar para o app (ex.: lançou em outro celular), busca de novo
 let ultimaVolta = Date.now();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - ultimaVolta > 30000 && !mDirty && !pend) { ultimaVolta = Date.now(); db.recarregar().catch(() => {}); } });
