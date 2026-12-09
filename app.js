@@ -335,7 +335,13 @@ Responda SÓ com JSON: {"data":null,"pedidos":[{"rotulo":null,"bairro":null,"end
   catch (e) { ultErr = e && e.code; return null; }
 }
 
-$('#interp').onclick = () => { const t = $('#txt').value.trim(); if (!t) { msg('Fale ou escreva o que vendeu primeiro.'); return; } processar(t, null); };
+// Se o microfone ainda está ouvindo, o Enviar primeiro desliga ele, espera a última frase chegar e só então envia
+let enviarAoParar = false;
+const enviarTexto = () => { const t = $('#txt').value.trim(); if (!t) { msg('Fale ou escreva o que vendeu primeiro.'); return; } processar(t, null); };
+$('#interp').onclick = () => {
+  if (listening && dAlvo === 'txt' && DI) { enviarAoParar = true; msg('Terminando de ouvir…'); DI.stop();
+    setTimeout(() => { if (enviarAoParar) { enviarAoParar = false; enviarTexto(); } }, 2500); return; } // garantia, se o navegador não avisar
+  enviarTexto(); };
 $('#foto').onchange = async e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
   msg('Preparando a foto…');
   try { const img = await encolher(f, 1600); const th = $('#thumb'); th.src = URL.createObjectURL(img); th.hidden = false; await processar($('#txt').value.trim(), img); }
@@ -890,12 +896,22 @@ Object.keys(MIC).forEach(k => { $(MIC[k][0]).onclick = falar(k); });
 DI = Dados.ditado();
 if (DI) {
   Object.values(MIC).forEach(m => { $(m[0]).hidden = false; });
-  DI.onPartial(({ text }) => { $(MIC[dAlvo][2]).textContent = text; });
-  DI.onFinal(({ text }) => { const a = $('#' + dAlvo); a.value = (a.value ? a.value.trimEnd() + ' ' : '') + text; $(MIC[dAlvo][2]).textContent = '';
-    a.dispatchEvent(new Event('input', { bubbles: true })); });
+  // Desliga sozinho depois de alguns segundos de silêncio
+  let ultParc = '', silTm = null, porSilencio = false;
+  const vigia = (ms = 5000) => { clearTimeout(silTm); silTm = setTimeout(() => { if (listening) { porSilencio = true; DI.stop(); } }, ms); };
+  const junta = (alvo, text) => { const a = $('#' + alvo); a.value = (a.value ? a.value.trimEnd() + ' ' : '') + text; a.dispatchEvent(new Event('input', { bubbles: true })); };
+  DI.onPartial(({ text }) => { if (text) { ultParc = text; vigia(); } $(MIC[dAlvo][2]).textContent = text; });
+  DI.onFinal(({ text }) => { ultParc = ''; junta(dAlvo, text); $(MIC[dAlvo][2]).textContent = ''; vigia(); });
   DI.onState(({ state }) => { listening = state === 'listening'; const m = MIC[dAlvo]; $(m[0]).classList.toggle('on', listening);
     $(m[1]).textContent = listening ? 'Parar' : 'Falar';
-    if (!listening && dAlvo === 'txt' && $('#txt').value.trim() && !pend) msg('Terminou de falar? Toque em Enviar.'); });
+    if (listening) { porSilencio = false; vigia(8000); return; } // no começo dá mais tempo para a pessoa pensar
+    clearTimeout(silTm);
+    // a última frase que ainda não tinha sido confirmada não se perde
+    if (ultParc.trim()) { junta(dAlvo, ultParc.trim()); ultParc = ''; }
+    $(m[2]).textContent = '';
+    if (dAlvo !== 'txt') return;
+    if (enviarAoParar) { enviarAoParar = false; enviarTexto(); return; }
+    if ($('#txt').value.trim() && !pend) msg(porSilencio ? 'O microfone desligou sozinho. Confira o texto e toque em Enviar.' : 'Terminou de falar? Toque em Enviar.'); });
 }
 if (S) { $('#cam').hidden = false; $('#mFotoL').hidden = false; }
 
