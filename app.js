@@ -794,8 +794,10 @@ function contaPedidos(d) {
   const cont = {}, fora = mcfg.bairros.find(x => nm(x.nome) === 'fora');
   vendas.filter(v => v.data === d && (v.tipo === 'entrega' || v.bairro)).forEach(v => {
     const dito = bairroDe(v); if (dito === 'Sem bairro') return;
-    const c = acharBairro(dito), nome = c ? String(c.nome) : dito;
-    (cont[nome] = cont[nome] || { q: 0, t: c ? rep(c) : rep(fora) }).q++; });
+    // "Fora" junta os bairros pagos pelo mesmo repasse do Fora (ex.: Mato Alto, Barbacena) e os que não estão na tabela
+    const c = acharBairro(dito), vaiFora = fora && (!c || (c !== fora && rep(c) === rep(fora)));
+    const nome = vaiFora ? String(fora.nome) : c ? String(c.nome) : dito;
+    (cont[nome] = cont[nome] || { q: 0, t: vaiFora ? rep(fora) : c ? rep(c) : 0 }).q++; });
   return cont;
 }
 function sincMoto() { if (!DONO || !mcfgOk || !vendasOk || !mdiasOk) return; clearTimeout(smTm); smTm = setTimeout(rodaSinc, 600); }
