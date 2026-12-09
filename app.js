@@ -298,19 +298,32 @@ function local(t) {
   return out;
 }
 // Modo simples com vários pedidos: separa onde a pessoa disse "outro pedido", "pedido 2", "segundo pedido"…
+// e "pedido da Ingrid", "pedido do João", "pedido pra Ana" (o nome vira o cliente do pedido)
 function localPedidos(t) {
-  const blocos = String(t).split(/\b(?:outro pedido|pr[oó]ximo pedido|(?:primeiro|segundo|terceiro|quarto|quinto|sexto) pedido|pedido (?:n[uú]mero )?(?:\d+|um|dois|tr[eê]s|quatro|cinco|seis))\b[:,.]?/i).filter(s => s.trim());
-  const pedidos = [], despesas = [], bs = bairrosEnt().slice().sort((x, y) => nm(y.nome).length - nm(x.nome).length);
-  (blocos.length ? blocos : [t]).forEach(b => {
+  const partes = String(t).split(/\b(?:outro pedido|pr[oó]ximo pedido|(?:primeiro|segundo|terceiro|quarto|quinto|sexto) pedido|pedido (?:n[uú]mero )?(?:\d+|um|dois|tr[eê]s|quatro|cinco|seis)\b|pedido (?:d[aoe]|pr[oa]|para(?: [oa])?) ([a-zà-úç]+))[:,.]?/i);
+  const blocos = [];
+  for (let i = 0; i < partes.length; i += 2) {
+    const rot = i ? partes[i - 1] : '', texto = partes[i] || '';
+    if (texto.trim()) blocos.push({ texto, rot: rot ? rot.charAt(0).toUpperCase() + rot.slice(1).toLowerCase() : '' });
+  }
+  const pedidos = [], despesas = [];
+  (blocos.length ? blocos : [{ texto: String(t), rot: '' }]).forEach(blk => {
+    const b = blk.texto;
     // bairro, forma de pagamento e "troco pra 50" saem do texto antes de procurar os itens
-    let base = String(b).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const bai = bs.find(x => nm(base).includes(nm(x.nome)));
-    if (bai) base = base.replace(new RegExp('(?:(?:entrega|entregar|leva|levar)\\s+)?(?:(?:no|na|pro|pra|para|em|ao)\\s+)?(?:bairro\\s+)?' + nm(bai.nome).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\W+')), ' ');
+    let base = String(b).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const achou = bairroNoTexto(nm(base));
+    let bai = achou ? achou.b.nome : null;
+    const re = seg => new RegExp('(?:(?:entrega|entregar|leva|levar|manda|mandar)\\s+)?(?:(?:no|na|pro|pra|para|em|ao|la\\s+no|la\\s+na)\\s+)?(?:bairro\\s+)?' + seg.split(' ').map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\W+'));
+    if (achou) base = base.replace(re(achou.seg), ' ');
+    else { // bairro fora da tabela: "entrega no Fulano de Tal", "leva pro Bela Vista", "no bairro X"
+      const m = nm(base).match(/\b(?:(?:entrega|entregar|leva|levar|manda|mandar)\s+(?:(?:no|na|pro|pra|para|em|ao|la no|la na)\s+)?(?:bairro\s+)?|bairro\s+)([a-z]+(?:\s+(?!(?:e|com|de|troco|pagar|paga|vai|em|dinheiro|pix|cartao|\d+)\b)[a-z]+)?)/);
+      if (m && !/^(?:de|do|da|hoje|agora|amanha)$/.test(m[1])) { bai = m[1].replace(/\b\w/g, c => c.toUpperCase()); base = base.replace(re(m[1]), ' '); }
+    }
     const pc = base.match(/(?:troco\s*(?:pra|para|de)|pag(?:a|ar|ou)\s*com|vai\s*(?:dar|pagar)\s*(?:com)?|nota\s*de)\s*(?:r\$\s*)?(\d+(?:[.,]\d+)?)/);
     if (pc) base = base.replace(pc[0], ' ');
     const pg = /\bpix\b/.test(base) ? 'pix' : /cartao|credito|debito/.test(base) ? 'cartao' : /dinheiro|troco/.test(base) || pc ? 'dinheiro' : null;
     const r = local(base);
-    if (r.vendas.length) pedidos.push({ itens: r.vendas, bairro: bai ? bai.nome : null, pagamento: pg, pagaCom: pc ? parseFloat(pc[1].replace(',', '.')) : null });
+    if (r.vendas.length) pedidos.push({ itens: r.vendas, rotulo: blk.rot, bairro: bai, pagamento: pg, pagaCom: pc ? parseFloat(pc[1].replace(',', '.')) : null });
     despesas.push(...r.despesas); });
   return { pedidos, despesas };
 }
@@ -329,6 +342,7 @@ Despesas: categorias já usadas: ${catList().join(', ')}. Use a que servir; se n
 ${equipe.length ? 'Equipe paga por dia (se disser que a pessoa trabalhou, lance uma despesa tipo "Funcionário", descricao "Diária – Nome", valor da diária, a menos que diga outro valor): ' + equipe.map(p => p.nome + ' R$ ' + p.diaria).join('; ') + '.\n' : ''}Se a pessoa disse um dia ("ontem", "sábado"), devolva a data em AAAA-MM-DD, senão null.
 PEDIDOS: se a pessoa falou de pedidos, clientes, mesas ou entregas separados (ex.: "primeiro pedido… outro pedido…", "a mesa 2 pediu…", "pro João…"), devolva cada um como um item de "pedidos", na ordem em que foram ditos, com "rotulo" curto se ela deu um nome (ex.: "Mesa 2", "João", "iFood"), senão rotulo null. Se for uma lista única (o total do dia, um papel com tracinhos), devolva UM pedido só. Nunca junte nem some itens de pedidos diferentes. Inclua TODOS os itens citados, mesmo os que não estão no cardápio.
 Bairros de entrega cadastrados (nome | taxa): ${bairrosEnt().map(b => b.nome + ' | ' + (+b.taxa || 0)).join('; ') || '(nenhum)'}.
+ENTREGA: palavras como "entrega", "entregar", "levar", "manda pro", "no bairro", ou o nome de um bairro indicam que o pedido é de entrega. O nome do bairro e do cliente podem vir com erro de transcrição (ex.: "Magalhãs" = "Magalhães"). "pedido da Ingrid" = rotulo "Ingrid".
 Em CADA pedido informe também: "bairro" = se for entrega, o bairro cadastrado mais parecido com o que foi dito (se não houver parecido, escreva como foi dito); null se for retirada/balcão ou não disse. "endereco" = rua/número/referência se foi dito, senão null. "pagamento" = "dinheiro", "pix", "cartao", "ifood" ou null. "pagaCom" = quanto o cliente vai dar em dinheiro (ex.: "troco pra 50", "vai pagar com 100", "vai dar uma nota de 50") em número, senão null. NÃO coloque a taxa de entrega nem o troco como itens: o app soma a taxa pela tabela de bairros e calcula o troco.
 Responda SÓ com JSON: {"data":null,"pedidos":[{"rotulo":null,"bairro":null,"endereco":null,"pagamento":null,"pagaCom":null,"itens":[{"id":"...","nome":"...","categoria":"lanche","qtd":1,"preco":null}]}],"despesas":[{"tipo":"Insumos / mercado","descricao":"...","valor":0}]}`;
   try { return await pedirJSON(prompt, img ? { images: [img] } : {}); }
@@ -378,8 +392,21 @@ async function processar(t, img) {
 // ---------- entrega, pagamento e troco de cada pedido ----------
 const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão', ifood: 'iFood' };
 const ehTaxa = n => /taxa\s*(?:de\s*)?entrega|^entrega$|^taxa$/.test(nm(n));
-const acharBairro = n => { if (!n) return null; const bs = bairrosEnt(), k = nm(n);
-  return bs.find(x => nm(x.nome) === k) || bs.find(x => k.includes(nm(x.nome)) || nm(x.nome).includes(k)) || null; };
+// Bairro parecido: aceita pequenos erros do reconhecimento de voz ("magalhãs", "magalaes" = Magalhães)
+const lev = (a, b) => { if (!a.length || !b.length) return a.length || b.length; let p = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[b.length]; };
+const tolB = k => k.length <= 4 ? 0 : k.length <= 7 ? 1 : 2;
+const acharBairro = n => { if (!n) return null; const bs = bairrosEnt(), k = nm(n); if (!k) return null;
+  return bs.find(x => nm(x.nome) === k) || bs.find(x => k.includes(nm(x.nome)) || nm(x.nome).includes(k))
+    || bs.find(x => lev(k, nm(x.nome)) <= tolB(nm(x.nome))) || null; };
+// Procura um bairro da tabela dentro do texto (já normalizado); devolve o bairro e o trecho que foi dito
+function bairroNoTexto(s) {
+  const w = s.split(' '), bs = bairrosEnt().slice().sort((x, y) => nm(y.nome).length - nm(x.nome).length);
+  for (const b of bs) { const k = nm(b.nome), n = k.split(' ').length; if (!k) continue;
+    if ((' ' + s + ' ').includes(' ' + k + ' ')) return { b, seg: k };
+    for (let i = 0; i + n <= w.length; i++) { const seg = w.slice(i, i + n).join(' '); if (lev(seg, k) <= tolB(k)) return { b, seg }; } }
+  return null;
+}
 function novoPed(p, itens) {
   // se a leitura mandou a taxa como item, ela sai da lista e vira a entrega do pedido
   const tx = itens.find(i => ehTaxa(i.nome)), m = tx && String(tx.nome).match(/\(([^)]+)\)/);
