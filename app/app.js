@@ -382,6 +382,70 @@ $('#eqL').addEventListener('click', async e => { const b = e.target.closest('but
     try { await db.collection('despesas').add({ data: d, tipo: fixCat('funcionario'), descricao: 'Diária – ' + p.nome, valor: p.diaria, ts: Date.now() }); $('#eqMsg').textContent = `Diária de ${p.nome} lançada em ${br(d)}.`; }
     catch (er) { $('#eqMsg').textContent = 'Não salvou.'; } } });
 
+// ---------- contar a gaveta escrevendo ou falando ----------
+// Lê frases como "3 notas de 20, 5 de 10 e moedas: 8 de 1 real, 6 de 50 centavos" aqui mesmo no celular (sem IA).
+const UNI = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13,
+  quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60,
+  setenta: 70, oitenta: 80, noventa: 90, cem: 100, cento: 100, duzentos: 200, duzentas: 200, trezentos: 300, trezentas: 300, quatrocentos: 400, quinhentos: 500,
+  seiscentos: 600, setecentos: 700, oitocentos: 800, novecentos: 900, mil: 1000 };
+const ehN = w => Object.prototype.hasOwnProperty.call(UNI, w || '');
+const TIPO = /^(notas?|cedulas?|moedas?)$/, VALIDOS = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 200];
+function contarGaveta(s) {
+  const t = String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/r\$/g, ' ')
+    .replace(/(\d)\.(\d{3})(?!\d)/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2').replace(/(\d)\s*x\s*(\d)/g, '$1 x $2')
+    .replace(/[^a-z0-9.]+/g, ' ').replace(/\.(?!\d)/g, ' ').trim().split(/\s+/).filter(Boolean);
+  // números por extenso viram algarismos ("vinte e cinco" = 25; mas em "vinte e duas de dez", "duas" é outra quantidade)
+  const W = [];
+  for (let i = 0; i < t.length; i++) {
+    if (!ehN(t[i])) { W.push(t[i]); continue; }
+    let tot = 0, cur = 0, j = i;
+    for (;;) {
+      const v = UNI[t[j]];
+      if (v === 1000) { tot += (cur || 1) * 1000; cur = 0; } else cur += v;
+      if (t[j + 1] === 'e' && ehN(t[j + 2]) && !/^(de|x|notas?|moedas?|cedulas?)$/.test(t[j + 3] || '')) { j += 2; continue; }
+      break;
+    }
+    W.push(String(tot + cur)); i = j;
+  }
+  const num = w => /^\d+(\.\d+)?$/.test(w || '') ? +w : null, itens = [];
+  let avulso = 0, moedaCtx = false;
+  for (let i = 0; i < W.length;) {
+    if (/^moedas?$/.test(W[i])) moedaCtx = true; else if (/^(notas?|cedulas?)$/.test(W[i])) moedaCtx = false;
+    // Item: [quantidade] [notas|moedas] (de|x|vezes) [notas|moedas de] valor [centavos|reais]
+    let j = i, q = num(W[j]); if (q !== null) j++;
+    let tipo = TIPO.test(W[j]) ? W[j++] : null;
+    const sep = /^(de|x|vezes)$/.test(W[j]); if (sep) j++;
+    if (TIPO.test(W[j])) { tipo = W[j++]; if (W[j] === 'de') j++; }
+    let v = (q !== null && (sep || tipo)) || (q === null && tipo && sep) ? num(W[j]) : null;
+    if (v !== null) {
+      j++;
+      const moeda = tipo ? /^moeda/.test(tipo) : moedaCtx;
+      if (/^centavos?$/.test(W[j])) { v /= 100; j++; }
+      else if (/^(reais|real)$/.test(W[j])) j++;
+      else if ((moeda && [5, 10, 25, 50].includes(v)) || v === 25) v /= 100;
+      itens.push({ q: q === null ? 1 : q, v }); i = j; continue;
+    }
+    // Número solto: valor em reais ("e mais 15 reais em moeda", "37 reais e 50 centavos")
+    const n = num(W[i]);
+    if (n !== null && !TIPO.test(W[i + 1])) avulso += /^centavos?$/.test(W[i + 1]) ? n / 100 : n;
+    i++;
+  }
+  const total = Math.round((itens.reduce((s, x) => s + x.q * x.v, 0) + avulso) * 100) / 100;
+  return { itens, avulso, total };
+}
+function gaveta(tx, alvo, res) {
+  const ler = () => {
+    const txt = $(tx).value, r = contarGaveta(txt), b = v => v >= 2 ? 'nota' : 'moeda';
+    if (!r.itens.length && !r.avulso) { $(res).innerHTML = txt.trim() ? '<p class="mut">Não entendi. Escreva assim: 3 notas de 20, 5 de 10, 8 moedas de 1 real.</p>' : ''; return; }
+    $(res).innerHTML = '<ul class="gvl">' + r.itens.map(x => `<li><span>${x.q} ${b(x.v)}${x.q === 1 ? '' : 's'} de ${brl(x.v)}${VALIDOS.includes(x.v) ? '' : ' <span class="bx">confira</span>'}</span><b>${brl(x.q * x.v)}</b></li>`).join('')
+      + (r.avulso ? `<li><span>Valor solto</span><b>${brl(r.avulso)}</b></li>` : '') + `<li class="t"><span>Total</span><b>${brl(r.total)}</b></li></ul>`;
+    $(alvo).value = r.total; $(alvo).dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  $(tx).addEventListener('input', ler);
+  return () => { $(tx).value = ''; $(res).innerHTML = ''; };
+}
+const abGLimpa = gaveta('#abG', '#abTr', '#abGR'), fGLimpa = gaveta('#fG', '#fDi', '#fGR');
+
 // ---------- abertura do caixa ----------
 // Fica no mesmo registro do fechamento (fechamentos/<dia>), que o funcionário já pode criar e alterar.
 let fechs = [], trocoPad = 0, abModo = null, dtMexido = false, fDtMexido = false;
@@ -410,7 +474,7 @@ function abRender() {
   if (!dtMexido) $('#dt').value = dia;
   if (!fDtMexido && $('#fDt').value !== dia) { $('#fDt').value = dia; setTimeout(() => fLoad(true)); }
 }
-const abModoSet = m => { abModo = m; $('#abTr').value = ''; $('#abMsg').textContent = ''; abRender(); if (m) $('#abTr').focus(); };
+const abModoSet = m => { abModo = m; $('#abTr').value = ''; abGLimpa(); $('#abMsg').textContent = ''; abRender(); if (m) $('#abTr').focus(); };
 $('#abCor').onclick = () => abModoSet('cor');
 $('#abNovo').onclick = () => abModoSet('novo');
 $('#abNao').onclick = () => abModoSet(null);
@@ -424,7 +488,7 @@ $('#abBt').onclick = async () => {
   $('#abBt').disabled = true; $('#abMsg').textContent = 'Salvando…';
   try {
     await db.doc('fechamentos/' + d).set(doc);
-    abModo = null; $('#abTr').value = ''; $('#abMsg').textContent = ''; fDtMexido = false; fLoad(true);
+    abModo = null; $('#abTr').value = ''; abGLimpa(); $('#abMsg').textContent = ''; fDtMexido = false; fLoad(true);
     if (v > 0 && v !== trocoPad) { trocoPad = v; db.doc('cfg/geral').set({ meta, troco: v }).catch(() => {}); }
   } catch (e) { $('#abMsg').textContent = 'Não salvou. Verifique a internet e tente de novo.'; }
   $('#abBt').disabled = false;
@@ -450,7 +514,7 @@ function fCalc() {
 function fLoad(force) {
   abRender();
   if (!force && $('.fc').contains(document.activeElement)) return;
-  const f = fechs.find(x => x.id === $('#fDt').value), ab = f && f.abertura;
+  const f = fechs.find(x => x.id === $('#fDt').value), ab = f && f.abertura; fGLimpa();
   $('#fTr').value = f && f.troco !== undefined ? (+f.troco || 0) : (trocoPad || '');
   $('#fTr').readOnly = !!ab; // com abertura registrada, o troco vem dela (o dono corrige lá em cima)
   $('#fAb').textContent = ab ? `Aberto às ${hora(ab.ts)}${ab.por ? ' por ' + ab.por : ''} com ${brl(ab.troco)} de troco.` : 'Sem abertura registrada neste dia: digite o fundo de troco.';
@@ -652,18 +716,20 @@ $('#acL').addEventListener('click', async e => { const b = e.target.closest('[da
 renderAc();
 
 // ---------- voz (microfone do navegador, grátis) ----------
+// Cada caixa de texto com microfone: [botão, texto do botão, onde aparece o que está sendo ouvido]
+const MIC = { txt: ['#mic', '#micL', '#part'], mTxt: ['#mMic', '#mMic span', '#mPart'], abG: ['#abGM', '#abGM span', '#abGP'], fG: ['#fGM', '#fGM span', '#fGP'] };
 let dAlvo = 'txt';
 const falar = alvo => () => { if (!DI) return; if (listening) { DI.stop(); return; } dAlvo = alvo;
-  DI.start().catch(() => { $('#mic').hidden = true; $('#mMic').hidden = true; msg('Microfone não liberado — use o microfone do teclado.'); }); };
-$('#mic').onclick = falar('txt'); $('#mMic').onclick = falar('mTxt');
+  DI.start().catch(() => { Object.values(MIC).forEach(m => { $(m[0]).hidden = true; }); msg('Microfone não liberado — use o microfone do teclado.'); }); };
+Object.keys(MIC).forEach(k => { $(MIC[k][0]).onclick = falar(k); });
 DI = Dados.ditado();
 if (DI) {
-  $('#mic').hidden = false; $('#mMic').hidden = false;
-  const pt = () => dAlvo === 'txt' ? $('#part') : $('#mPart');
-  DI.onPartial(({ text }) => { pt().textContent = text; });
-  DI.onFinal(({ text }) => { const a = $('#' + dAlvo); a.value = (a.value ? a.value.trimEnd() + ' ' : '') + text; pt().textContent = ''; });
-  DI.onState(({ state }) => { listening = state === 'listening'; const b = dAlvo === 'txt' ? $('#mic') : $('#mMic'); b.classList.toggle('on', listening);
-    (dAlvo === 'txt' ? $('#micL') : $('#mMic span')).textContent = listening ? 'Parar' : 'Falar'; });
+  Object.values(MIC).forEach(m => { $(m[0]).hidden = false; });
+  DI.onPartial(({ text }) => { $(MIC[dAlvo][2]).textContent = text; });
+  DI.onFinal(({ text }) => { const a = $('#' + dAlvo); a.value = (a.value ? a.value.trimEnd() + ' ' : '') + text; $(MIC[dAlvo][2]).textContent = '';
+    a.dispatchEvent(new Event('input', { bubbles: true })); });
+  DI.onState(({ state }) => { listening = state === 'listening'; const m = MIC[dAlvo]; $(m[0]).classList.toggle('on', listening);
+    $(m[1]).textContent = listening ? 'Parar' : 'Falar'; });
 }
 if (S) { $('#cam').hidden = false; $('#mFotoL').hidden = false; }
 
