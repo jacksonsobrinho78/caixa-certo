@@ -112,7 +112,8 @@ async function abrirLoja() {
     convidar: async e => { const { data, error } = await sb.rpc('convidar', { p_email: e }); if (error) throw error; return data; },
     remover: async e => { const { error } = await sb.rpc('remover_acesso', { p_email: e }); if (error) throw error; }
   };
-  iniciarApp({ db: Dados.criarDB(Dados.backendSupabase(sb, l.id)), S: Dados.iaSupabase(sb), nome: l.nome, aviso, papel, equipeApi });
+  const { data: us } = await sb.auth.getUser(), quem = String(us && us.user && us.user.email || '').split('@')[0];
+  iniciarApp({ db: Dados.criarDB(Dados.backendSupabase(sb, l.id)), S: Dados.iaSupabase(sb), nome: l.nome, aviso, papel, equipeApi, quem });
 }
 $('#ljForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -134,7 +135,7 @@ function entrarDemo() {
 function iniciarApp(ctx) {
 if (iniciado) return; iniciado = true;
 tela('app');
-const NOME = ctx.nome, DONO = ctx.papel !== 'funcionario';
+const NOME = ctx.nome, DONO = ctx.papel !== 'funcionario', QUEM = ctx.quem || (DONO ? 'Dono' : 'Funcionário');
 document.body.classList.toggle('func', !DONO);
 $('#nomeLoja').textContent = NOME;
 document.title = NOME + ' – ' + PROD;
@@ -381,8 +382,55 @@ $('#eqL').addEventListener('click', async e => { const b = e.target.closest('but
     try { await db.collection('despesas').add({ data: d, tipo: fixCat('funcionario'), descricao: 'Diária – ' + p.nome, valor: p.diaria, ts: Date.now() }); $('#eqMsg').textContent = `Diária de ${p.nome} lançada em ${br(d)}.`; }
     catch (er) { $('#eqMsg').textContent = 'Não salvou.'; } } });
 
+// ---------- abertura do caixa ----------
+// Fica no mesmo registro do fechamento (fechamentos/<dia>), que o funcionário já pode criar e alterar.
+let fechs = [], trocoPad = 0, abModo = null, dtMexido = false, fDtMexido = false;
+const hora = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const fechado = f => !!f && f.contado !== undefined;
+const ontem = () => { const d = new Date(); d.setDate(d.getDate() - 1); return ds(d); };
+// Caixa aberto e ainda não fechado: o de hoje ou o de ontem (lanchonete que fecha depois da meia-noite)
+const caixaAberto = () => [hoje(), ontem()].map(d => fechs.find(x => x.id === d)).find(f => f && f.abertura && !fechado(f)) || null;
+$('#dt').addEventListener('change', () => { dtMexido = true; });
+function abRender() {
+  const a = caixaAberto(), fh = fechs.find(x => x.id === hoje()), fo = fechs.find(x => x.id === ontem());
+  let info = '', novo = false;
+  if (a) info = `<b>Caixa aberto</b> ${a.id === hoje() ? 'hoje' : 'ontem'} às ${hora(a.abertura.ts)}${a.abertura.por ? ' por ' + esc(a.abertura.por) : ''} · troco ${brl(a.abertura.troco)}`;
+  else if (fechado(fh)) info = `<b>Caixa de hoje fechado</b>${fh.fechadoTs ? ' às ' + hora(fh.fechadoTs) : ''} ✔`;
+  else if (fechado(fo) && fo.fechadoTs && Date.now() - fo.fechadoTs < 8 * 36e5) { info = `<b>Caixa de ontem fechado</b> às ${hora(fo.fechadoTs)} ✔`; novo = true; }
+  const form = !!abModo || !info;
+  $('#ab').hidden = false; $('#abFora').hidden = !form; $('#abDentro').hidden = form; $('#ab').classList.toggle('on', !form);
+  $('#abInfo').innerHTML = info; $('#abCor').hidden = !(a && DONO); $('#abNovo').hidden = !novo;
+  $('#abNao').hidden = !abModo;
+  $('#abTit').textContent = abModo === 'cor' ? 'Corrigir o troco da abertura' : 'Abrir o caixa';
+  $('#abTx').textContent = abModo === 'cor' ? 'Quanto tinha de troco na gaveta quando o caixa abriu?' : 'O caixa de hoje ainda não foi aberto. Conte o troco que está na gaveta antes de começar a vender.';
+  $('#abBt').textContent = abModo === 'cor' ? 'Salvar troco' : 'Abrir caixa';
+  if (form && document.activeElement !== $('#abTr') && $('#abTr').value === '') $('#abTr').value = abModo === 'cor' && a ? a.abertura.troco : (trocoPad || '');
+  // O dia do caixa aberto vira o dia padrão dos lançamentos e do fechamento
+  const dia = a ? a.id : hoje();
+  if (!dtMexido) $('#dt').value = dia;
+  if (!fDtMexido && $('#fDt').value !== dia) { $('#fDt').value = dia; setTimeout(() => fLoad(true)); }
+}
+const abModoSet = m => { abModo = m; $('#abTr').value = ''; $('#abMsg').textContent = ''; abRender(); if (m) $('#abTr').focus(); };
+$('#abCor').onclick = () => abModoSet('cor');
+$('#abNovo').onclick = () => abModoSet('novo');
+$('#abNao').onclick = () => abModoSet(null);
+$('#abBt').onclick = async () => {
+  const t = $('#abTr').value.trim(), v = +t;
+  if (t === '' || !(v >= 0)) { $('#abMsg').textContent = 'Digite quanto tem de troco na gaveta (pode ser 0).'; return $('#abTr').focus(); }
+  const a = caixaAberto(), cor = abModo === 'cor' && a, d = cor ? a.id : hoje();
+  if (!cor && fechado(fechs.find(x => x.id === d))) { $('#abMsg').textContent = 'O caixa de hoje já foi fechado.'; return; }
+  const ab = cor ? Object.assign({}, a.abertura, { troco: v, corrigidoTs: Date.now(), corrigidoPor: QUEM }) : { troco: v, ts: Date.now(), por: QUEM };
+  const doc = Object.assign({}, fechs.find(x => x.id === d) || {}, { data: d, abertura: ab, troco: v }); delete doc.id;
+  $('#abBt').disabled = true; $('#abMsg').textContent = 'Salvando…';
+  try {
+    await db.doc('fechamentos/' + d).set(doc);
+    abModo = null; $('#abTr').value = ''; $('#abMsg').textContent = ''; fDtMexido = false; fLoad(true);
+    if (v > 0 && v !== trocoPad) { trocoPad = v; db.doc('cfg/geral').set({ meta, troco: v }).catch(() => {}); }
+  } catch (e) { $('#abMsg').textContent = 'Não salvou. Verifique a internet e tente de novo.'; }
+  $('#abBt').disabled = false;
+};
+
 // ---------- fechamento ----------
-let fechs = [], trocoPad = 0;
 $('#fDt').value = hoje();
 const fG = id => +$('#' + id).value || 0;
 const fVals = () => ({ troco: fG('fTr'), contado: fG('fDi'), saidas: fG('fSa'), pix: fG('fPx'), cartao: fG('fCa'), ifood: fG('fIf') });
@@ -400,17 +448,21 @@ function fCalc() {
   else { st.textContent = 'Faltou ' + brl(-df) + ' — confira troco, saídas ou vendas lançadas'; st.className = 'fst fa'; }
 }
 function fLoad(force) {
+  abRender();
   if (!force && $('.fc').contains(document.activeElement)) return;
-  const f = fechs.find(x => x.id === $('#fDt').value);
-  $('#fTr').value = f ? (+f.troco || 0) : (trocoPad || '');
+  const f = fechs.find(x => x.id === $('#fDt').value), ab = f && f.abertura;
+  $('#fTr').value = f && f.troco !== undefined ? (+f.troco || 0) : (trocoPad || '');
+  $('#fTr').readOnly = !!ab; // com abertura registrada, o troco vem dela (o dono corrige lá em cima)
+  $('#fAb').textContent = ab ? `Aberto às ${hora(ab.ts)}${ab.por ? ' por ' + ab.por : ''} com ${brl(ab.troco)} de troco.` : 'Sem abertura registrada neste dia: digite o fundo de troco.';
   [['fDi', 'contado'], ['fSa', 'saidas'], ['fPx', 'pix'], ['fCa', 'cartao'], ['fIf', 'ifood']].forEach(([i, k]) => { $('#' + i).value = f && +f[k] ? +f[k] : ''; });
-  $('#fMsg').textContent = f ? 'Fechamento já salvo para este dia' : ''; fCalc();
+  $('#fMsg').textContent = fechado(f) ? 'Fechamento já salvo para este dia' + (f.fechadoPor ? ' (' + f.fechadoPor + ')' : '') : ''; fCalc();
 }
 $('.fc').addEventListener('input', e => { if (e.target.id !== 'fDt') fCalc(); });
-$('#fDt').addEventListener('change', () => fLoad(true));
+$('#fDt').addEventListener('change', () => { fDtMexido = true; fLoad(true); });
 $('#fSal').onclick = async () => {
-  const d = $('#fDt').value || hoje(), v = fVals(); $('#fSal').disabled = true;
-  try { await db.doc('fechamentos/' + d).set(Object.assign({ data: d, ts: Date.now() }, v)); $('#fMsg').textContent = 'Salvo ✔ — separe ' + brl(v.troco) + ' de troco para amanhã.';
+  const d = $('#fDt').value || hoje(), v = fVals(), agora = Date.now(); $('#fSal').disabled = true; fDtMexido = true;
+  const doc = Object.assign({}, fechs.find(x => x.id === d) || {}, { data: d, ts: agora, fechadoTs: agora, fechadoPor: QUEM }, v); delete doc.id;
+  try { await db.doc('fechamentos/' + d).set(doc); $('#fMsg').textContent = 'Salvo ✔ — separe ' + brl(v.troco) + ' de troco para amanhã.';
     if (v.troco > 0 && v.troco !== trocoPad) { trocoPad = v.troco; await db.doc('cfg/geral').set({ meta, troco: trocoPad }); } }
   catch (e) { $('#fMsg').textContent = 'Não salvou. Verifique a internet.'; }
   $('#fSal').disabled = false;

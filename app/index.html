@@ -80,6 +80,10 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 .k b{display:block;font-family:"Lilita One";font-weight:400;font-size:clamp(26px,5vw,38px);line-height:1.1;white-space:nowrap}
 .k.lu{background:#24170f;color:#fff;border-color:#24170f}.k.lu .mut{color:#e4cdb5}
 
+/* abertura */
+.ab{border-top:6px solid var(--red);margin-bottom:16px}.ab label{display:block;font-size:14px}.ab label input{margin-top:4px}
+.ab.on{border-top-color:var(--ok);padding:10px 16px}
+
 /* fechamento */
 .fc{border-top:6px solid var(--brn)}.fc label{display:block;font-size:14px}.fc label input{margin-top:4px}
 .fst{font-family:"Lilita One";font-size:clamp(22px,4vw,28px);margin:12px 0;padding:10px 14px;border-radius:12px}
@@ -193,6 +197,18 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 
 <div id="vCaixa">
 <section class="band"><div class="wrap">
+  <div class="card ab" id="ab" hidden>
+    <div id="abFora">
+      <h2 id="abTit" style="margin:0 0 4px">Abrir o caixa</h2>
+      <p class="mut" id="abTx" style="margin:0 0 10px">O caixa de hoje ainda não foi aberto. Conte o troco que está na gaveta antes de começar a vender.</p>
+      <div class="row"><label>Troco na gaveta (R$)<input id="abTr" type="number" step="0.01" min="0" inputmode="decimal"></label>
+        <button class="pri" id="abBt" style="flex:0 0 auto;align-self:flex-end">Abrir caixa</button>
+        <button class="gho" id="abNao" style="flex:0 0 auto;align-self:flex-end" hidden>Cancelar</button></div>
+      <div class="mut" id="abMsg" role="status" style="min-height:1.5em;margin-top:6px"></div>
+    </div>
+    <div id="abDentro" class="row" hidden><span id="abInfo" style="flex:1 1 220px"></span>
+      <button class="gho" id="abCor" style="flex:0 0 auto">Corrigir troco</button><button class="sec" id="abNovo" style="flex:0 0 auto">Abrir caixa de hoje</button></div>
+  </div>
   <div class="card lan">
     <h2 style="margin:0">Lançar vendas e despesas</h2>
     <div class="row">
@@ -214,6 +230,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 
 <section class="band" style="padding-top:0"><div class="wrap g2">
   <div class="card fc"><h2>Fechamento do caixa</h2>
+    <p class="mut" id="fAb" style="margin:-6px 0 10px"></p>
     <div class="row"><label>Dia<input type="date" id="fDt"></label><label>Fundo de troco (R$)<input id="fTr" type="number" step="0.01" inputmode="decimal"></label></div>
     <div class="row" style="margin-top:8px"><label>Dinheiro contado na gaveta<input id="fDi" type="number" step="0.01" inputmode="decimal" placeholder="tudo, com o troco"></label>
       <label>Pago com dinheiro do caixa<input id="fSa" type="number" step="0.01" inputmode="decimal" placeholder="ex.: motoboy, compras"></label></div>
