@@ -26,6 +26,7 @@ input,select,textarea{font-size:16px;min-height:44px;border:1px solid var(--line
 .func .so-dono{display:none!important}
 body:not(.func) .so-func{display:none!important}
 .fmoto:not(:empty){margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}.fmoto h3{margin:0 0 4px;font-size:16px}.fmoto table{margin:4px 0 0}.fmoto td{padding:3px 0}
+.cfidx{margin:8px 0 0;padding-left:20px;line-height:1.7}.cfsec{margin:0 0 -4px;color:var(--brn,inherit)}
 .mgr{margin:12px 0 0;font-size:15px;display:flex;justify-content:space-between;gap:8px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
@@ -218,7 +219,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 <header class="band top"><div class="wrap">
   <div class="tl"><h1 id="nomeLoja">Minha lanchonete</h1><button class="sair" type="button">Sair</button></div>
   <p id="hojeTxt">Caixa da lanchonete</p>
-  <nav class="vw" aria-label="Seções"><a href="#caixa" id="lkC" aria-current="page">Caixa</a><a href="#motoboy" id="lkM" class="so-dono">Motoboy</a><a href="#equipe" id="lkE" class="so-dono">Equipe</a></nav>
+  <nav class="vw" aria-label="Seções"><a href="#caixa" id="lkC" aria-current="page">Caixa</a><a href="#motoboy" id="lkM" class="so-dono">Motoboy</a><a href="#config" id="lkE" class="so-dono">⚙ Configurações</a></nav>
   <div class="tabs" id="tabs">
     <button data-p="hoje" aria-pressed="true">Hoje</button>
     <button data-p="7d" aria-pressed="false">7 dias</button>
@@ -280,13 +281,6 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     </details>
     <div class="row" style="margin-top:8px"><label>Pix<input id="fPx" type="number" step="0.01" inputmode="decimal"></label><label>Débito<input id="fDb" type="number" step="0.01" inputmode="decimal"></label><label>Crédito<input id="fCr" type="number" step="0.01" inputmode="decimal"></label><label>iFood<input id="fIf" type="number" step="0.01" inputmode="decimal"></label></div>
     <table style="margin-top:12px"><tbody id="fRes"></tbody></table>
-    <details class="gvd so-dono" id="txBox"><summary>Taxas da maquininha e do iFood (%)</summary>
-      <p class="mut" style="margin:4px 0 6px">Quanto cada forma desconta. Entra nas despesas e no lucro.</p>
-      <div class="row"><label>Débito %<input id="txDb" data-tx="debito" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 1,99"></label>
-        <label>Crédito %<input id="txCr" data-tx="credito" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 4,99"></label>
-        <label>Pix %<input id="txPx" data-tx="pix" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
-        <label>iFood %<input id="txIf" data-tx="ifood" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 12"></label></div>
-      <div class="mut" id="txMsg" role="status" style="min-height:1.3em"></div></details>
     <div id="fMoto" class="so-func fmoto"></div>
     <div id="fSt" class="fst" role="status"></div>
     <div class="row"><button class="pri" id="fSal" style="flex:0 0 auto">Salvar fechamento</button><span class="mut" id="fMsg"></span></div>
@@ -392,23 +386,37 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 <section class="band" style="padding-top:0"><div class="wrap g2">
   <div class="card"><h2>Desde o último pagamento</h2><ul class="lst" id="mDias"></ul>
     <h2 style="margin-top:20px">Pagamentos feitos</h2><ul class="lst" id="mPags"></ul></div>
-  <div class="card tb"><h2>Motoboys</h2>
+</div></section>
+</div>
+<div id="vConfig" hidden>
+<section class="band"><div class="wrap">
+  <div class="card"><h2 style="margin:0 0 4px">Configurações</h2>
+    <p class="mut" style="margin:0">Aqui você cadastra tudo o que vale para a loja inteira:</p>
+    <ul class="cfidx"><li><a href="#cfMot">Motoboys</a>: nome, WhatsApp e diária</li><li><a href="#cfBai">Taxa de entrega por bairro</a>: quanto cobra e quanto repassa</li><li><a href="#cfTx">Taxas da maquininha e do iFood</a>: débito, crédito, Pix, iFood</li><li><a href="#cfEq">Equipe e acesso</a>: convidar funcionário e diárias</li></ul></div>
+</div></section>
+<section class="band" style="padding-top:0"><div class="wrap g2">
+  <div class="card tb"><h2 id="cfMot">Motoboys</h2>
     <p class="mut" style="margin-top:0">Cadastre cada motoboy com o WhatsApp e a diária. No pedido de entrega você escolhe quem leva, e cada um tem o seu acerto separado.</p>
     <div id="cMot"></div>
     <div class="row" style="margin-top:10px"><button class="gho" id="cMAdd">+ Motoboy</button><button class="sec" id="cMSal">Salvar motoboys</button></div>
     <p class="mut" id="cMMsg" role="status" style="margin:8px 0 0"></p>
   </div>
-  <div class="card tb"><h2>Tabela de bairros</h2>
+  <div class="card tb"><h2 id="cfBai">Taxa de entrega por bairro</h2>
     <p class="mut" style="margin-top:0">Mudar a tabela vale daqui pra frente; dias já lançados guardam a taxa da época.</p>
     <table style="margin-top:10px"><thead><tr><th>Bairro</th><th>Cobra R$</th><th>Repasse R$</th><th></th></tr></thead><tbody id="cBai"></tbody></table>
     <p class="mut" style="margin:6px 0 0">Para lugares fora da cidade com preço variado, cadastre um bairro chamado <b>Fora</b> com o repasse fixo. No relatório do motoboy, os bairros com o mesmo repasse do Fora (e os que não estão na tabela) contam como <b>Fora</b>.</p>
     <div class="row" style="margin-top:10px"><button class="gho" id="cAdd">+ Bairro</button><button class="sec" id="cSal">Salvar tabela</button></div>
     <p class="mut" id="cMsg" role="status" style="margin:8px 0 0"></p>
   </div>
+  <div class="card tb" id="txBox"><h2 id="cfTx">Taxas da maquininha e do iFood</h2>
+    <p class="mut" style="margin:4px 0 6px">Quanto cada forma desconta. Entra nas despesas e no lucro.</p>
+    <div class="row"><label>Débito %<input id="txDb" data-tx="debito" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 1,99"></label>
+      <label>Crédito %<input id="txCr" data-tx="credito" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 4,99"></label>
+      <label>Pix %<input id="txPx" data-tx="pix" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
+      <label>iFood %<input id="txIf" data-tx="ifood" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 12"></label></div>
+    <div class="mut" id="txMsg" role="status" style="min-height:1.3em"></div></div>
 </div></section>
-</div>
-<div id="vEquipe" hidden>
-<section class="band"><div class="wrap g2">
+<section class="band" style="padding-top:0" id="cfEq"><div class="wrap"><h2 class="cfsec">Equipe e acesso</h2></div><div class="wrap g2">
   <div class="card hl conv"><h2>Dar acesso a alguém</h2>
     <ol class="passos"><li>Digite o e-mail da pessoa e toque em <b>Convidar</b>.</li><li>Mande o convite pelo WhatsApp.</li><li>A pessoa abre o link, cria a conta com esse e-mail e já cai na sua lanchonete.</li></ol>
     <div class="row"><input id="acE" type="email" inputmode="email" autocomplete="off" placeholder="E-mail da pessoa" aria-label="E-mail da pessoa"><button class="pri" id="acAdd" style="flex:0 0 auto">Convidar</button></div>

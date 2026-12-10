@@ -479,7 +479,7 @@ function blocoPed(p, pi) {
   return `<div class="pent">
     <div class="pr2"><label>Cliente / mesa<input data-pr="${pi}" value="${esc(p.rot)}" placeholder="opcional"></label>
       <label>Entrega<select data-pb="${pi}"><option value="">Retirada no balcão</option>${bs.map(b => `<option${p.ent && p.ent.bairro === b.nome ? ' selected' : ''}>${esc(b.nome)}</option>`).join('')}${fora ? `<option selected>${esc(p.ent.bairro)}</option>` : ''}</select></label></div>
-    ${!bs.length ? `<p class="mut" style="margin:4px 0">${DONO ? 'Para somar a taxa sozinho, cadastre os bairros e as taxas na aba Motoboy.' : 'Peça ao dono para cadastrar os bairros e as taxas de entrega.'}</p>` : ''}
+    ${!bs.length ? `<p class="mut" style="margin:4px 0">${DONO ? 'Para somar a taxa sozinho, cadastre os bairros e as taxas em ⚙ Configurações.' : 'Peça ao dono para cadastrar os bairros e as taxas de entrega.'}</p>` : ''}
     ${fora ? `<p class="avs">O bairro "${esc(p.ent.bairro)}" não está na tabela: confira a taxa.</p>` : p.ent && !(+p.ent.taxa) ? '<p class="avs">Digite a taxa de entrega cobrada do cliente.</p>' : ''}
     ${p.ent ? `<div class="pr2"><label>Taxa de entrega (R$)<input type="number" step="0.01" min="0" inputmode="decimal" data-pt="${pi}" value="${+p.ent.taxa || 0}"></label>
       <label>Endereço<input data-pe="${pi}" value="${esc(p.end)}" placeholder="opcional"></label></div>` : ''}
@@ -597,7 +597,7 @@ async function salvar(btn) {
   if (util.length) $('#prev').innerHTML = `<div class="okbox">${util.map((p, i) => { const tr = trocoDe(p), nome = p.rot || (p.ent ? p.ent.bairro : 'Pedido ' + (i + 1));
     return `<div class="okp"><span><b>${esc(nome)}</b> · ${brl(tP(p))}${tr != null ? `<small>${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta ' + brl(-tr)} (paga com ${brl(p.pagaCom)})</small>` : ''}</span>
       ${p.ent ? `<a class="zap" href="${zapMoto(msgMoto(p), p.moto)}" target="_blank" rel="noopener">Mandar pro ${motoboys().length > 1 ? esc(motoDe(p.moto).nome) : 'motoboy'}</a>` : ''}</div>`; }).join('')}
-    ${util.some(p => p.ent && !zapNum(motoDe(p.moto).zap)) ? `<p class="mut" style="margin:6px 0 0">${DONO ? 'Dica: coloque o WhatsApp de cada motoboy na aba Motoboy (Motoboys) para ir direto para ele.' : 'O WhatsApp vai perguntar para quem mandar.'}</p>` : ''}
+    ${util.some(p => p.ent && !zapNum(motoDe(p.moto).zap)) ? `<p class="mut" style="margin:6px 0 0">${DONO ? 'Dica: coloque o WhatsApp de cada motoboy em ⚙ Configurações para ir direto para ele.' : 'O WhatsApp vai perguntar para quem mandar.'}</p>` : ''}
     <button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
 }
 // Corrigir um lançamento da lista: abre de novo na conferência
@@ -776,7 +776,7 @@ const TXK = { debito: 'Débito', credito: 'Crédito', pix: 'Pix', ifood: 'iFood'
 const txs = () => (geral && typeof geral.taxas === 'object' && geral.taxas) || {};
 const taxaDe = f => { const t = txs(); return (cDeb(f) * (+t.debito || 0) + cCre(f) * (+t.credito || 0) + (+f.pix || 0) * (+t.pix || 0) + (+f.ifood || 0) * (+t.ifood || 0)) / 100; };
 function txLoad() { document.querySelectorAll('[data-tx]').forEach(i => { if (document.activeElement !== i) { const v = +txs()[i.dataset.tx]; i.value = v ? v : ''; } });
-  const t = txs(), n = Object.keys(TXK).filter(k => +t[k] > 0); $('#txBox').querySelector('summary').textContent = 'Taxas da maquininha e do iFood' + (n.length ? ': ' + n.map(k => TXK[k] + ' ' + String(+t[k]).replace('.', ',') + '%').join(' · ') : ' (%)'); }
+}
 $('#txBox').addEventListener('change', async e => { const i = e.target.closest('[data-tx]'); if (!i || !DONO) return;
   const t = Object.assign({}, txs()); document.querySelectorAll('[data-tx]').forEach(x => { t[x.dataset.tx] = Math.max(0, Math.min(50, +String(x.value).replace(',', '.') || 0)); });
   $('#txMsg').textContent = 'Salvando…';
@@ -847,7 +847,7 @@ function renderDia() {
   const nomes = [...mcfg.bairros.map(b => String(b.nome)), ...Object.keys(dia.ent).filter(n => !mcfg.bairros.some(b => b.nome === n))];
   $('#mBai').innerHTML = nomes.map(n => { const b = mcfg.bairros.find(x => x.nome === n), e = dia.ent[n] || { q: 0, t: rep(b) };
     return `<div class="bai"><span><b>${esc(n)}</b><small>${brl(e.t)} por entrega</small></span><span class="num">${e.q ? brl(e.q * e.t) : ''}</span>
-    <span class="stp"><button class="mn" data-st="-1" data-b="${esc(n)}" aria-label="Menos uma em ${esc(n)}">−</button><b>${e.q}</b><button data-st="1" data-b="${esc(n)}" aria-label="Mais uma em ${esc(n)}">+</button></span></div>`; }).join('') || '<p class="mut">Cadastre os bairros na tabela (mais abaixo).</p>';
+    <span class="stp"><button class="mn" data-st="-1" data-b="${esc(n)}" aria-label="Menos uma em ${esc(n)}">−</button><b>${e.q}</b><button data-st="1" data-b="${esc(n)}" aria-label="Mais uma em ${esc(n)}">+</button></span></div>`; }).join('') || '<p class="mut">Cadastre os bairros em ⚙ Configurações.</p>';
   const o = docDia(), q = o.entregas.reduce((s, e) => s + e.q, 0);
   $('#mAuto').innerHTML = dia.auto ? 'Contando sozinho pelos pedidos de entrega lançados no caixa.' : 'Ajustado à mão. <button class="gho mini" id="mVolta">Voltar a contar pelos pedidos</button>';
   $('#mTot').textContent = brl(o.total); $('#mFix').textContent = brl(o.diaria + eTot(o)); $('#mIfT').textContent = brl(o.ifood);
@@ -1043,10 +1043,11 @@ $('#mCalc').onclick = async () => {
   $('#mTxt').value = ''; agenda();
 };
 function rota() {
-  const v = DONO && ['#motoboy', '#equipe'].includes(location.hash) ? location.hash.slice(1) : 'caixa';
-  $('#vCaixa').hidden = v !== 'caixa'; $('#vMoto').hidden = v !== 'motoboy'; $('#vEquipe').hidden = v !== 'equipe'; $('#tabs').hidden = v !== 'caixa';
-  [['#lkC', 'caixa'], ['#lkM', 'motoboy'], ['#lkE', 'equipe']].forEach(([s, n]) => { if (n === v) $(s).setAttribute('aria-current', 'page'); else $(s).removeAttribute('aria-current'); });
-  if (v === 'equipe') renderAc();
+  // Configurações junta motoboys, bairros, taxas e equipe (o antigo #equipe abre aqui; #cf… são os atalhos de dentro dela)
+  const h = location.hash, v = !DONO ? 'caixa' : h === '#motoboy' ? 'motoboy' : (h === '#config' || h === '#equipe' || h.startsWith('#cf')) ? 'config' : 'caixa';
+  $('#vCaixa').hidden = v !== 'caixa'; $('#vMoto').hidden = v !== 'motoboy'; $('#vConfig').hidden = v !== 'config'; $('#tabs').hidden = v !== 'caixa';
+  [['#lkC', 'caixa'], ['#lkM', 'motoboy'], ['#lkE', 'config']].forEach(([s, n]) => { if (n === v) $(s).setAttribute('aria-current', 'page'); else $(s).removeAttribute('aria-current'); });
+  if (v === 'config') { renderAc(); if (h.startsWith('#cf')) { const el = document.querySelector(h); if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' })); } }
 }
 window.addEventListener('hashchange', rota); rota(); renderMSel(); renderMot(); carregaDia(); renderAcerto(); renderCfg(); renderEq();
 
