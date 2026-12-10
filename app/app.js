@@ -875,6 +875,20 @@ $('#pTudo').onclick = () => { $('#pVal').value = Math.max(0, saldo()).toFixed(2)
 $('#pAdd').onclick = async () => { const v = +$('#pVal').value; if (!(v > 0)) { $('#pVal').focus(); return; }
   try { await db.collection('motopag').add({ data: $('#pDt').value || hoje(), moto: mSel, valor: v, obs: $('#pObs').value.trim(), ts: Date.now() }); $('#pVal').value = ''; $('#pObs').value = ''; }
   catch (e) { $('#mUlt').textContent = 'Não registrou o pagamento. Verifique a internet.'; } };
+// ---------- funcionário: entregas de hoje por motoboy (sem repasse nem pagamentos) ----------
+function renderFEnt() { if (DONO) return;
+  const l = motoboys(), sel = $('#fEntM'), atual = sel.value, d = hoje();
+  $('#fEntML').hidden = l.length < 2;
+  sel.innerHTML = '<option value="">Todos</option>' + l.map(m => `<option value="${esc(m.id)}"${m.id === atual ? ' selected' : ''}>${esc(m.nome)}</option>`).join('');
+  const ents = vendas.filter(v => v.data === d && (v.tipo === 'entrega' || v.bairro)).sort((a, b) => (+a.ts || 0) - (+b.ts || 0));
+  const grupos = l.filter(m => !sel.value || m.id === sel.value).map(m => ({ m, vs: ents.filter(v => motoV(v) === m.id) }));
+  $('#fEnt').innerHTML = !ents.length ? '<p class="mut">Nenhuma entrega lançada hoje.</p>' : grupos.map(({ m, vs }) => `
+    ${l.length > 1 ? `<h3 class="mgr"><span>${esc(m.nome)}</span><span class="mut">${vs.length} entrega${vs.length === 1 ? '' : 's'}</span></h3>` : `<p class="mut" style="margin:8px 0 0">${vs.length} entrega${vs.length === 1 ? '' : 's'} hoje</p>`}
+    <ul class="lst">${vs.map(v => { const h = v.ts ? new Date(+v.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+      const pg = Object.entries(v.pagamento || {}).filter(([, x]) => +x > 0).map(([k]) => PAGN[k] || k).join(' + ') || 'a receber';
+      return `<li><span><b>${esc(h)}</b> · ${esc(v.mesa || v.rot || 'Cliente')} · ${esc(bairroDe(v))}<small>${esc(pg)}${+v.troco > 0 ? ' · levar troco ' + brl(v.troco) : ''}</small></span><span class="num">${brl(v.total)}</span><span></span></li>`; }).join('') || '<li class="mut">Nenhuma ainda.</li>'}</ul>`).join('');
+}
+$('#fEntM').addEventListener('change', renderFEnt);
 // ---------- vários motoboys ----------
 function filtraMoto() { mdias = mdiasAll.filter(x => motoV(x) === mSel); mpags = mpagsAll.filter(x => motoV(x) === mSel); }
 function renderMSel() { const l = motoboys(), v = localStorage.getItem('bc-moto-aba'); if (!l.some(m => m.id === mSel)) mSel = l.some(m => m.id === v) ? v : l[0].id;
@@ -1018,10 +1032,10 @@ sub('cardapio', a => { menu = a.sort((x, y) => Object.keys(CATS).indexOf(x.cat) 
 db.doc('cfg/equipe').onSnapshot(s => { const p = s.exists ? s.data().pessoas : null; equipe = Array.isArray(p) ? p.filter(x => x && x.nome && +x.diaria > 0).map(x => ({ nome: String(x.nome), diaria: +x.diaria })) : []; renderEq(); }, () => {});
 sub('fechamentos', a => { fechs = a; fLoad(); });
 if (DONO) sub('custos', a => { custos = Object.fromEntries(a.map(x => [x.id, x])); renderMenu(); });
-db.doc('cfg/geral').onSnapshot(s => { geral = s.exists ? Object.assign({}, s.data()) : {}; geralOk = true; sincBairros();
+db.doc('cfg/geral').onSnapshot(s => { geral = s.exists ? Object.assign({}, s.data()) : {}; geralOk = true; sincBairros(); renderFEnt();
   if (s.exists) { const v = +s.data().meta, t = +s.data().troco; if (v > 0 && v < 100) meta = v; if (t > 0 && t !== trocoPad) { trocoPad = t; fLoad(); } }
   if (document.activeElement !== $('#meta')) $('#meta').value = meta; render(); }, () => {});
-sub('vendas', a => { vendas = a; vendasOk = true; renderEnt(); sincMoto(); }); sub('despesas', a => { desp = a; });
+sub('vendas', a => { vendas = a; vendasOk = true; renderEnt(); renderFEnt(); sincMoto(); }); sub('despesas', a => { desp = a; });
 sub('motodias', a => { mdiasAll = a; filtraMoto(); mdiasOk = true; if (!mDirty) carregaDia(); renderAcerto(); sincMoto(); });
 sub('motopag', a => { mpagsAll = a; filtraMoto(); renderAcerto(); renderMsg(); });
 db.doc('moto/config').onSnapshot(s => { if (s.exists) { const x = s.data(); mraw = Object.assign({}, x); delete mraw.id; mcfg = { diaria: +x.diaria || 0, bairros: Array.isArray(x.bairros) ? x.bairros : [], motoboys: Array.isArray(x.motoboys) ? x.motoboys : null }; }

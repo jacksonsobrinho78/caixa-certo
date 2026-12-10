@@ -24,6 +24,8 @@ input,select,textarea{font-size:16px;min-height:44px;border:1px solid var(--line
 .mut{color:var(--mut);font-size:14px}.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .scroll{overflow-x:auto}
 .func .so-dono{display:none!important}
+body:not(.func) .so-func{display:none!important}
+.mgr{margin:12px 0 0;font-size:15px;display:flex;justify-content:space-between;gap:8px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* entrada */
@@ -298,6 +300,9 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap g2">
+  <div class="card so-func" id="fEntC"><h2>Entregas de hoje</h2>
+    <label id="fEntML" style="display:block">Motoboy<select id="fEntM"></select></label>
+    <div id="fEnt"></div></div>
   <div class="card hl"><h2>Lançamentos do período</h2><ul id="hist"></ul></div>
   <div style="display:grid;gap:16px;align-content:start">
     <div class="card mn so-dono"><h2>Cardápio e preços</h2>
