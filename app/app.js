@@ -325,11 +325,12 @@ function localPedidos(t) {
     const b = blk.texto;
     // bairro, forma de pagamento e "troco pra 50" saem do texto antes de procurar os itens
     let base = String(b).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const achou = bairroNoTexto(nm(base));
+    const retira = /\b(?:retira\w*|balcao|vem buscar|vai buscar|busca aqui|buscar aqui|comer aqui|consumo no local|mesa \d+)\b/.test(nm(base));
+    const achou = retira ? null : bairroNoTexto(nm(base));
     let bai = achou ? achou.b.nome : null;
     const re = seg => new RegExp('(?:(?:entrega|entregar|leva|levar|manda|mandar)\\s+)?(?:(?:no|na|pro|pra|para|em|ao|la\\s+no|la\\s+na)\\s+)?(?:bairro\\s+)?' + seg.split(' ').map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\W+'));
     if (achou) base = base.replace(re(achou.seg), ' ');
-    else { // bairro fora da tabela: "entrega no Fulano de Tal", "leva pro Bela Vista", "no bairro X"
+    else if (!retira) { // bairro fora da tabela: "entrega no Fulano de Tal", "leva pro Bela Vista", "no bairro X"
       const m = nm(base).match(/\b(?:(?:entrega|entregar|leva|levar|manda|mandar)\s+(?:(?:no|na|pro|pra|para|em|ao|la no|la na)\s+)?(?:bairro\s+)?|bairro\s+)([a-z]+(?:\s+(?!(?:e|com|de|troco|pagar|paga|vai|em|dinheiro|pix|cartao|\d+)\b)[a-z]+)?)/);
       if (m && !/^(?:de|do|da|hoje|agora|amanha)$/.test(m[1])) { bai = m[1].replace(/\b\w/g, c => c.toUpperCase()); base = base.replace(re(m[1]), ' '); }
     }
@@ -346,7 +347,8 @@ async function pedirJSON(prompt, op) {
 }
 async function ia(t, img) {
   if (!S) return null; ultErr = null;
-  const fonte = img ? `O dono mandou a FOTO de um papel escrito à mão com as anotações do dia (marcações tipo tracinhos/pauzinhos contam 1 cada; leia com cuidado números e nomes abreviados).${t ? '\nObservação dele: """' + t + '"""' : ''}` : `O dono falou ou escreveu (pode ter erros de transcrição):\n"""${t}"""`;
+  const obs = t ? '\nObservação dele: """' + t + '"""' : '';
+  const fonte = img ? 'O dono mandou uma IMAGEM. Pode ser (a) foto de um papel escrito à mão com as anotações do dia (marcações tipo tracinhos/pauzinhos contam 1 cada; leia com cuidado números e nomes abreviados) ou (b) print, comanda impressa ou relatório de um sistema de pedidos (TalkyFood, iFood, WhatsApp...). No caso (b), CADA pedido do documento vira um item de "pedidos" (rotulo = nome do cliente ou número do pedido), com os itens e quantidades; "Retirada", "Balcão", "Buscar", "Consumo no local" ou "Mesa" = bairro null; "Entrega"/"Delivery" ou pedido com endereço = entrega, com o bairro do endereço; pedidos do iFood têm pagamento "ifood". Ignore pedidos cancelados.' + obs : 'O dono falou, escreveu ou colou o texto de um sistema de pedidos (pode ter erros de transcrição):\n"""' + t + '"""';
   const prompt = `Você organiza o caixa de uma lanchonete brasileira. ${fonte}
 Cardápio (id | nome | tipo | preço):
 ${menu.map(m => `${m.id} | ${m.nome} | ${m.cat} | ${m.preco}`).join('\n') || '(vazio)'}
@@ -370,10 +372,29 @@ $('#interp').onclick = () => {
   if (listening && dAlvo === 'txt' && DI) { enviarAoParar = true; msg('Terminando de ouvir…'); DI.stop();
     setTimeout(() => { if (enviarAoParar) { enviarAoParar = false; enviarTexto(); } }, 2500); return; } // garantia, se o navegador não avisar
   enviarTexto(); };
+// PDF (ex.: relatório do TalkyFood): cada página vira uma imagem (até 4), lida uma por vez
+async function pdfImagens(f) {
+  const pj = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs');
+  pj.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+  const doc = await pj.getDocument({ data: await f.arrayBuffer() }).promise, out = [];
+  for (let i = 1; i <= Math.min(doc.numPages, 4); i++) { const pg = await doc.getPage(i), v1 = pg.getViewport({ scale: 1 });
+    const v = pg.getViewport({ scale: Math.min(3, 1600 / Math.max(v1.width, v1.height)) }), c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
+    const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: cx, viewport: v }).promise;
+    out.push(await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(), 'image/jpeg', .85))); }
+  return { imgs: out, total: doc.numPages };
+}
+// Foto do papel, print, PDF ou texto (.txt/.csv) de um sistema de pedidos
 $('#foto').onchange = async e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
-  msg('Preparando a foto…');
-  try { const img = await encolher(f, 1600); const th = $('#thumb'); th.src = URL.createObjectURL(img); th.hidden = false; await processar($('#txt').value.trim(), img); }
-  catch (err) { msg('Não consegui abrir essa foto. Tente de novo.'); } };
+  const nome = String(f.name || '').toLowerCase(), th = $('#thumb');
+  try {
+    if (/^text\/|csv/.test(f.type) || /\.(txt|csv)$/.test(nome)) { const tx = (await f.text()).slice(0, 8000).trim(); if (!tx) { msg('O arquivo está vazio.'); return; }
+      $('#txt').value = tx; th.hidden = true; await processar(tx, null); return; }
+    if (f.type === 'application/pdf' || nome.endsWith('.pdf')) { if (!S) { msg('Na demonstração não dá para ler PDF. Na sua conta funciona.'); return; } msg('Abrindo o PDF…');
+      const { imgs, total } = await pdfImagens(f); if (!imgs.length) { msg('O PDF está vazio.'); return; }
+      th.src = URL.createObjectURL(imgs[0]); th.hidden = false; await processar($('#txt').value.trim(), imgs.length > 1 ? imgs : imgs[0]);
+      if (total > imgs.length) msg(`Li as ${imgs.length} primeiras páginas de ${total}. Para o resto, mande um PDF ou print das outras.`); return; }
+    msg('Preparando a foto…'); const img = await encolher(f, 1600); th.src = URL.createObjectURL(img); th.hidden = false; await processar($('#txt').value.trim(), img); }
+  catch (err) { msg('Não consegui abrir esse arquivo. Mande uma foto, um print, um PDF ou um texto.'); } };
 async function encolher(f, lado) {
   const bm = await createImageBitmap(f); const k = Math.min(1, lado / Math.max(bm.width, bm.height));
   const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
@@ -383,7 +404,12 @@ async function encolher(f, lado) {
 async function processar(t, img) {
   const btn = $('#interp'), bl = btn.querySelector('span'); btn.disabled = true; bl.textContent = img ? 'Lendo o papel…' : 'Somando…';
   msg(img ? 'Lendo o papel… (leva alguns segundos)' : 'Somando…');
-  let r = await ia(t, img).catch(() => null); const viaIA = !!r; bl.textContent = 'Enviar';
+  const imgs = Array.isArray(img) ? img : img ? [img] : []; let r = null;
+  if (imgs.length > 1) { const rs = [];
+    for (let i = 0; i < imgs.length; i++) { msg(`Lendo a página ${i + 1} de ${imgs.length}… (leva alguns segundos)`); const x = await ia(t, imgs[i]).catch(() => null); if (x) rs.push(x); }
+    if (rs.length) r = { data: rs[0].data, pedidos: rs.flatMap(x => Array.isArray(x.pedidos) ? x.pedidos : [{ itens: x.vendas || [] }]), despesas: rs.flatMap(x => x.despesas || []) }; }
+  else r = await ia(t, imgs[0] || null).catch(() => null);
+  const viaIA = !!r; bl.textContent = 'Enviar';
   if (!r && img) { btn.disabled = false; msg(ERR_IA[ultErr] || 'Não consegui ler a foto. Tente com mais luz e o papel reto, ou digite.'); return; }
   if (!r) r = localPedidos(t); btn.disabled = false;
   const byId = Object.fromEntries(menu.map(m => [m.id, m]));
