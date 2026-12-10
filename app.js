@@ -197,7 +197,7 @@ $('#hojeTxt').textContent = 'Caixa · ' + new Date().toLocaleDateString('pt-BR',
 const lbl = t => TIPOS[t] || String(t || 'Outros').trim() || 'Outros';
 function catList() { const s = new Map(); [...Object.keys(TIPOS).filter(k => k !== 'motoboy').map(lbl), ...desp.map(d => lbl(d.tipo))].forEach(l => { if (nm(l) !== 'motoboy' && !s.has(nm(l))) s.set(nm(l), l); }); return [...s.values()]; }
 const fixCat = t => { const l = lbl(t), e = catList().find(c => nm(c) === nm(l)); return e || (l.charAt(0).toUpperCase() + l.slice(1)); };
-let meta = 65, equipe = [], custos = {};
+let meta = 65, equipe = [], custos = {}, vales = [];
 const cst = m => +((custos[m.id] || {}).custo) || 0;
 const PAL = ['#d62828', '#f4b000', '#5b3a24', '#2a9d8f', '#e76f51', '#8d6e63', '#f28482', '#7b8a99'];
 function pie(ents, tot, sub) {
@@ -807,7 +807,7 @@ function fCalc() {
   else { st.textContent = 'Faltou ' + brl(-df) + ' — confira troco, saídas ou vendas lançadas'; st.className = 'fst fa'; }
 }
 function fLoad(force) {
-  abRender(); renderFMoto();
+  abRender(); renderFMoto(); fValeDica();
   if (!force && $('.fc').contains(document.activeElement)) return;
   const f = fechs.find(x => x.id === $('#fDt').value), ab = f && f.abertura; fGLimpa();
   $('#fTr').value = f && f.troco !== undefined ? (+f.troco || 0) : (trocoPad || '');
@@ -844,13 +844,13 @@ const dw = s => new Date(s + 'T12:00').toLocaleDateString('pt-BR', { weekday: 's
 function carregaDia() { if ($('#mSalv')) { $('#mSalv').hidden = true; $('#mDesf').hidden = true; }
   const d = mdt.value, f = mdias.find(x => x.data === d), ent = {};
   if (f) (Array.isArray(f.entregas) ? f.entregas : []).forEach(e => { ent[String(e.b)] = { q: +e.q || 0, t: +e.t || 0 }; });
-  dia = f ? { diaria: +f.diaria || 0, ifood: +f.ifood || 0, obs: String(f.obs || ''), ent, auto: f.auto === true } : { diaria: +motoDe(mSel).diaria || 0, ifood: 0, obs: '', ent, auto: true };
+  dia = f ? { diaria: +f.diaria || 0, ifood: +f.ifood || 0, obs: String(f.obs || ''), ent, auto: f.auto === true, folga: f.folga === true } : { diaria: +motoDe(mSel).diaria || 0, ifood: 0, obs: '', ent, auto: true, folga: false };
   $('#mDia').value = dia.diaria; $('#mIf').value = dia.ifood || ''; $('#mObs').value = dia.obs;
   $('#mst').textContent = f ? 'Dia já lançado' : 'Dia ainda não lançado'; renderDia();
 }
 function docDia() {
   const e = Object.entries(dia.ent).filter(([, x]) => x.q > 0).map(([b, x]) => ({ b, q: x.q, t: x.t }));
-  const o = { data: mdt.value, diaria: dia.diaria, ifood: dia.ifood, obs: dia.obs, entregas: e, auto: !!dia.auto, moto: mSel, ts: Date.now() }; o.total = mTot(o); return o;
+  const o = { data: mdt.value, diaria: dia.diaria, ifood: dia.ifood, obs: dia.obs, entregas: e, auto: !!dia.auto, folga: !!dia.folga, moto: mSel, ts: Date.now() }; o.total = mTot(o); return o;
 }
 function renderDia() {
   if (!dia) return;
@@ -859,6 +859,7 @@ function renderDia() {
     return `<div class="bai"><span><b>${esc(n)}</b><small>${brl(e.t)} por entrega</small></span><span class="num">${e.q ? brl(e.q * e.t) : ''}</span>
     <span class="stp"><button class="mn" data-st="-1" data-b="${esc(n)}" aria-label="Menos uma em ${esc(n)}">−</button><b>${e.q}</b><button data-st="1" data-b="${esc(n)}" aria-label="Mais uma em ${esc(n)}">+</button></span></div>`; }).join('') || '<p class="mut">Cadastre os bairros em ⚙ Configurações.</p>';
   const o = docDia(), q = o.entregas.reduce((s, e) => s + e.q, 0);
+  $('#mFolga').textContent = dia.folga ? 'Folga ✔ (tirar)' : 'Folga'; $('#mFolga').classList.toggle('on', !!dia.folga);
   $('#mAuto').innerHTML = dia.auto ? 'Contando sozinho pelos pedidos de entrega lançados no caixa.' : 'Ajustado à mão. <button class="gho mini" id="mVolta">Voltar a contar pelos pedidos</button>';
   $('#mTot').textContent = brl(o.total); $('#mFix').textContent = brl(o.diaria + eTot(o)); $('#mIfT').textContent = brl(o.ifood);
   $('#mDet').textContent = `Diária ${brl(o.diaria)} + ${q} avulsa${q === 1 ? '' : 's'} ${brl(eTot(o))}`;
@@ -921,7 +922,8 @@ $('#mAuto').addEventListener('click', e => { if (!e.target.closest('#mVolta') ||
 $('#mEntF').addEventListener('change', renderEnt);
 $('#mEntBox').open = localStorage.getItem('bc-entregas-aberto') !== '0';
 $('#mEntBox').addEventListener('toggle', () => localStorage.setItem('bc-entregas-aberto', $('#mEntBox').open ? '1' : '0'));
-function saldo() { return mdias.reduce((s, x) => s + mTot(x), 0) - mpags.reduce((s, p) => s + (+p.valor || 0), 0); }
+const valesMoto = (a, b) => vales.filter(v => v.quem === mSel && (!a || String(v.data) > a) && (!b || String(v.data) <= b));
+function saldo() { return mdias.reduce((s, x) => s + mTot(x), 0) - mpags.reduce((s, p) => s + (+p.valor || 0), 0) - valesMoto().reduce((s, v) => s + (+v.valor || 0), 0); }
 function renderMsg() {
   if (!dia) return; const o = docDia();
   const mm = motoDe(mSel), L = ['*' + NOME + ' – ' + (motoboys().length > 1 ? 'Motoboy ' + mm.nome : 'Motoboy') + '*', dw(o.data), '', 'Diária: ' + brl(o.diaria)];
@@ -955,9 +957,11 @@ function renderAcerto() {
   const sl = saldo(); $('#mSal').textContent = brl(sl);
   const ps = [...mpags].sort((a, b) => String(b.data).localeCompare(String(a.data)) || (+b.ts || 0) - (+a.ts || 0)), ult = ps[0];
   let tx = ult ? 'Último pagamento: ' + dw(ult.data) + ' (' + brl(ult.valor) + ')' : 'Nenhum pagamento registrado ainda';
-  if (ult) { const n = new Date(String(ult.data) + 'T12:00'); n.setDate(n.getDate() + 14); tx += ' · Próximo acerto: ' + dw(ds(n)); }
+  const prox = pgCfg() ? pagDias(pgCfg(), hoje(), dAdd(hoje(), 62))[0] : null;
+  if (prox) tx += ' · Próximo acerto: ' + dw(prox); else if (ult) { const n = new Date(String(ult.data) + 'T12:00'); n.setDate(n.getDate() + 14); tx += ' · Próximo acerto: ' + dw(ds(n)); }
   const qz = mdias.filter(x => !ult || String(x.data) > String(ult.data)), qi = qz.reduce((s, x) => s + (+x.ifood || 0), 0), qf = qz.reduce((s, x) => s + mTot(x), 0) - qi;
-  $('#mQz').textContent = qz.length ? `Desde o último pagamento: diária + avulsas ${brl(qf)} · iFood ${brl(qi)}` : '';
+  const qv = valesMoto(ult ? String(ult.data) : null).reduce((s, v) => s + (+v.valor || 0), 0);
+  $('#mQz').textContent = qz.length || qv ? `Desde o último pagamento: diária + avulsas ${brl(qf)} · iFood ${brl(qi)}${qv ? ' · vales − ' + brl(qv) : ''}` : '';
   $('#mUlt').textContent = tx; $('#pTudo').textContent = 'Pagar tudo (' + brl(Math.max(0, sl)) + ')';
   const lista = [...qz].sort((a, b) => String(b.data).localeCompare(String(a.data)));
   $('#mDias').innerHTML = lista.length ? lista.map(x => { const q = (Array.isArray(x.entregas) ? x.entregas : []).reduce((s, e) => s + (+e.q || 0), 0);
@@ -1007,7 +1011,7 @@ $('#fEntM').addEventListener('change', renderFEnt);
 function filtraMoto() { mdias = mdiasAll.filter(x => motoV(x) === mSel); mpags = mpagsAll.filter(x => motoV(x) === mSel); }
 function renderMSel() { const l = motoboys(), v = localStorage.getItem('bc-moto-aba'); if (!l.some(m => m.id === mSel)) mSel = l.some(m => m.id === v) ? v : l[0].id;
   $('#mSelL').hidden = l.length < 2; $('#mSel').innerHTML = l.map(m => `<option value="${esc(m.id)}"${m.id === mSel ? ' selected' : ''}>${esc(m.nome)}</option>`).join(''); }
-$('#mSel').addEventListener('change', e => { trocaDia(); mSel = e.target.value; localStorage.setItem('bc-moto-aba', mSel); filtraMoto(); carregaDia(); renderAcerto(); });
+$('#mSel').addEventListener('change', e => { trocaDia(); mSel = e.target.value; localStorage.setItem('bc-moto-aba', mSel); filtraMoto(); carregaDia(); renderAcerto(); renderRel(); });
 let cMot = [];
 function renderMot() { if ($('#cMot').contains(document.activeElement)) return; cMot = motoboys().map(m => ({ id: m.id, nome: String(m.nome), zap: String(m.zap || ''), diaria: +m.diaria || 0 })); drawMot(); }
 function drawMot() { $('#cMot').innerHTML = cMot.map((m, i) => `<div class="mot"><label>Nome<input data-mo="${i}" data-f="nome" value="${esc(m.nome)}" placeholder="Ex.: João"></label><button class="x" data-mx="${i}" style="align-self:end" aria-label="Tirar ${esc(m.nome || 'motoboy')}">×</button>
@@ -1060,9 +1064,9 @@ $('#mCalc').onclick = async () => {
 };
 function rota() {
   // Configurações junta motoboys, bairros, taxas e equipe (o antigo #equipe abre aqui; #cf… são os atalhos de dentro dela)
-  const h = location.hash, v = !DONO ? 'caixa' : h === '#motoboy' ? 'motoboy' : (h === '#config' || h === '#equipe' || h.startsWith('#cf')) ? 'config' : 'caixa';
-  $('#vCaixa').hidden = v !== 'caixa'; $('#vMoto').hidden = v !== 'motoboy'; $('#vConfig').hidden = v !== 'config'; $('#tabs').hidden = v !== 'caixa';
-  [['#lkC', 'caixa'], ['#lkM', 'motoboy'], ['#lkE', 'config']].forEach(([s, n]) => { if (n === v) $(s).setAttribute('aria-current', 'page'); else $(s).removeAttribute('aria-current'); });
+  const h = location.hash, v = h === '#vales' ? 'vales' : !DONO ? 'caixa' : h === '#motoboy' ? 'motoboy' : (h === '#config' || h === '#equipe' || h.startsWith('#cf')) ? 'config' : 'caixa';
+  $('#vCaixa').hidden = v !== 'caixa'; $('#vVales').hidden = v !== 'vales'; $('#vMoto').hidden = v !== 'motoboy'; $('#vConfig').hidden = v !== 'config'; $('#tabs').hidden = v !== 'caixa';
+  [['#lkC', 'caixa'], ['#lkV', 'vales'], ['#lkM', 'motoboy'], ['#lkE', 'config']].forEach(([s, n]) => { if (n === v) $(s).setAttribute('aria-current', 'page'); else $(s).removeAttribute('aria-current'); });
   if (v === 'config') { renderAc(); if (h.startsWith('#cf')) { const el = document.querySelector(h); if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' })); } }
 }
 window.addEventListener('hashchange', rota); rota(); renderMSel(); renderMot(); carregaDia(); renderAcerto(); renderCfg(); renderEq();
@@ -1109,9 +1113,122 @@ $('#acL').addEventListener('click', async e => { const b = e.target.closest('[da
   try { await ctx.equipeApi.remover(b.dataset.acx); $('#acMsg').textContent = 'Acesso removido.'; renderAc(); } catch (er) { $('#acMsg').textContent = 'Não consegui remover.'; } });
 renderAc();
 
+// ---------- pagamento do motoboy (Configurações): semanal, quinzenal, mensal ou diário ----------
+// Guardado em moto/config.pagto = { freq, ref (data de um pagamento já feito), ate ('vespera' | 'dia') }
+const DOWN = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+function dAdd(d, n) { const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + n); return ds(x); }
+function pgCfg() { const p = mraw && mraw.pagto; return p && p.freq && p.ref ? p : null; }
+// Dias de pagamento entre a e b (inclusive)
+function pagDias(p, a, b) {
+  const out = []; if (!p || !p.ref) return out;
+  if (p.freq === 'diario') { for (let d = a; d <= b; d = dAdd(d, 1)) out.push(d); return out; }
+  if (p.freq === 'mensal') { const dm = +p.ref.slice(8); let y = +a.slice(0, 4), m = +a.slice(5, 7) - 2;
+    for (let k = 0; k < 30; k++, m++) { const yy = y + Math.floor(m / 12), mm = ((m % 12) + 12) % 12, d = ds(new Date(yy, mm, Math.min(dm, new Date(yy, mm + 1, 0).getDate())));
+      if (d > b) break; if (d >= a) out.push(d); } return out; }
+  const passo = p.freq === 'semanal' ? 7 : 14, dif = Math.round((new Date(a + 'T12:00') - new Date(p.ref + 'T12:00')) / 864e5);
+  for (let d = dAdd(p.ref, Math.ceil(dif / passo) * passo); d <= b; d = dAdd(d, passo)) out.push(d); return out;
+}
+// Dias de trabalho que um pagamento cobre: do fim do pagamento anterior até a véspera (ou o próprio dia)
+function periodoDe(p, pd) {
+  const fimDe = x => p.ate === 'dia' ? x : dAdd(x, -1), ant = pagDias(p, dAdd(pd, -45), dAdd(pd, -1)).pop();
+  return [ant ? dAdd(fimDe(ant), 1) : dAdd(fimDe(pd), -(p.freq === 'semanal' ? 6 : p.freq === 'quinzenal' ? 13 : p.freq === 'mensal' ? 29 : 0)), fimDe(pd)];
+}
+const pgDoForm = () => ({ freq: $('#pgFreq').value, ref: $('#pgRef').value, ate: $('#pgAte').value });
+function pgPrevia() { const p = pgDoForm(); if (!p.ref) { $('#pgPrev').textContent = 'Coloque a data de um pagamento que você já fez.'; return; }
+  const ps = pagDias(p, dAdd(hoje(), 1), dAdd(hoje(), 70)).slice(0, 2), qual = { diario: 'Todo dia', semanal: 'Toda ' + DOWN[new Date(p.ref + 'T12:00').getDay()], quinzenal: 'A cada 15 dias, na ' + DOWN[new Date(p.ref + 'T12:00').getDay()], mensal: 'Todo dia ' + (+p.ref.slice(8)) + ' do mês' }[p.freq];
+  $('#pgPrev').innerHTML = `<b>${esc(qual)}.</b> Próximos: ` + ps.map(d => { const [a, b] = periodoDe(p, d); return `${esc(dw(d))} (cobre ${br(a).slice(0, 5)} a ${br(b).slice(0, 5)})`; }).join(' · '); }
+let pgSujo = false;
+function pgLoad() { if (pgSujo) return; const p = pgCfg() || { freq: 'quinzenal', ref: '', ate: 'vespera' };
+  $('#pgFreq').value = p.freq; $('#pgRef').value = p.ref || ''; $('#pgAte').value = p.ate || 'vespera'; pgPrevia(); }
+$('#pgBox').addEventListener('input', () => { pgSujo = true; $('#pgSal').hidden = false; $('#pgMsg').textContent = 'Não salvo ainda'; pgPrevia(); });
+$('#pgBox').addEventListener('change', () => { pgSujo = true; $('#pgSal').hidden = false; $('#pgMsg').textContent = 'Não salvo ainda'; pgPrevia(); });
+$('#pgSal').onclick = async () => { const p = pgDoForm(); if (!p.ref) { $('#pgMsg').textContent = 'Coloque a data do último pagamento.'; return $('#pgRef').focus(); }
+  $('#pgSal').disabled = true; $('#pgMsg').textContent = 'Salvando…';
+  try { await db.doc('moto/config').set(Object.assign({}, mraw, { pagto: p })); mraw.pagto = p; pgSujo = false; $('#pgSal').hidden = true; $('#pgMsg').textContent = 'Salvo ✔'; renderAcerto(); renderRel(); }
+  catch (e) { $('#pgMsg').textContent = 'Não salvou. Verifique a internet.'; }
+  $('#pgSal').disabled = false; };
+
+// ---------- folga do motoboy: zera a diária do dia (vale no botão Salvar dia) ----------
+$('#mFolga').onclick = () => { if (!dia) return; dia.folga = !dia.folga; dia.diaria = dia.folga ? 0 : +motoDe(mSel).diaria || 0; $('#mDia').value = dia.diaria; agenda(); };
+
+// ---------- relatório do mês do motoboy (igual à planilha: um dia por linha) ----------
+$('#rMes').value = hoje().slice(0, 7);
+function relDados() {
+  const mes = $('#rMes').value || hoje().slice(0, 7), ini = mes + '-01', fim = ds(new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0));
+  const fora = bairrosEnt().find(x => nm(x.nome) === 'fora');
+  // colunas: bairros da tabela (os que somam no "Fora" ficam dentro dele) + nomes que aparecem nos dias
+  const cols = bairrosEnt().filter(b => !fora || b === fora || rep(b) !== rep(fora)).map(b => String(b.nome));
+  const dias = []; for (let d = ini; d <= fim; d = dAdd(d, 1)) dias.push(d);
+  const docs = {}; mdias.filter(x => String(x.data) >= ini && String(x.data) <= fim).forEach(x => { docs[x.data] = x; (x.entregas || []).forEach(e => { if (!cols.includes(String(e.b))) cols.push(String(e.b)); }); });
+  const linhas = dias.map(d => { const x = docs[d], q = {}; let qt = 0, tb = 0;
+    if (x) (x.entregas || []).forEach(e => { q[e.b] = (q[e.b] || 0) + (+e.q || 0); qt += +e.q || 0; tb += (+e.q || 0) * (+e.t || 0); });
+    return { d, x, q, qt, tb, folga: !!(x && x.folga), diaria: x ? +x.diaria || 0 : 0, ifood: x ? +x.ifood || 0 : 0, tot: x ? mTot(x) : 0 }; });
+  const p = pgCfg(), pers = p ? pagDias(p, ini, dAdd(fim, 45)).map(pd => { const [a, b] = periodoDe(p, pd); return { pd, a, b }; }).filter(r => r.b >= ini && r.a <= fim) : [];
+  pers.forEach(r => { r.tot = mdias.filter(x => String(x.data) >= r.a && String(x.data) <= r.b).reduce((s, x) => s + mTot(x), 0);
+    r.vales = vales.filter(v => v.quem === mSel && String(v.data) >= r.a && String(v.data) <= r.b).reduce((s, v) => s + (+v.valor || 0), 0); r.pagar = r.tot - r.vales; });
+  return { mes, cols, linhas, pers, fins: new Set(pers.map(r => r.b)) };
+}
+const DS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+function renderRel() { if (!DONO) return; const R = relDados(), soma = k => R.linhas.reduce((s, l) => s + l[k], 0);
+  $('#rCab').innerHTML = `<tr><th>Dia</th><th></th>${R.cols.map(c => `<th class="num">${esc(c)}</th>`).join('')}<th class="num">Diária</th><th class="num">iFood</th><th class="num">Entregas</th><th class="num">Bairros R$</th><th class="num">Total</th></tr>`;
+  $('#rCorpo').innerHTML = R.linhas.map((l, i) => { const prev = i && R.fins.has(R.linhas[i - 1].d);
+    return `<tr class="${l.folga ? 'folga' : ''}${prev ? ' semana' : ''}"><td>${br(l.d).slice(0, 5)}</td><td>${DS[new Date(l.d + 'T12:00').getDay()]}${l.folga ? ' · <b>folga</b>' : ''}</td>${R.cols.map(c => `<td class="num">${l.q[c] || ''}</td>`).join('')}
+      <td class="num">${l.x ? brl(l.diaria) : ''}</td><td class="num">${l.ifood ? brl(l.ifood) : ''}</td><td class="num">${l.x ? l.qt : ''}</td><td class="num">${l.x ? brl(l.tb) : ''}</td><td class="num">${l.x ? brl(l.tot) : '<span class="mut">—</span>'}</td></tr>`; }).join('');
+  $('#rPe').innerHTML = `<tr><td colspan="2">Total do mês</td>${R.cols.map(c => `<td class="num">${R.linhas.reduce((s, l) => s + (l.q[c] || 0), 0) || ''}</td>`).join('')}<td class="num">${brl(soma('diaria'))}</td><td class="num">${brl(soma('ifood'))}</td><td class="num">${soma('qt')}</td><td class="num">${brl(soma('tb'))}</td><td class="num">${brl(soma('tot'))}</td></tr>`;
+  $('#rPer').innerHTML = !pgCfg() ? '<p class="mut">Diga como você paga o motoboy em <a href="#cfPg">⚙ Configurações → Pagamento do motoboy</a> para ver o total de cada pagamento.</p>'
+    : R.pers.length ? '<ul class="lst">' + R.pers.map(r => `<li><span><b>${esc(dw(r.pd))}</b><small>trabalho de ${br(r.a).slice(0, 5)} a ${br(r.b).slice(0, 5)} · ${brl(r.tot)}${r.vales ? ' − vales ' + brl(r.vales) : ''}</small></span><span class="num">${brl(r.pagar)}</span></li>`).join('') + '</ul>' : '<p class="mut">Nenhum pagamento neste mês.</p>';
+}
+$('#rMes').addEventListener('change', renderRel);
+$('#rBaixa').onclick = () => { const R = relDados(), n = v => (+v || 0).toFixed(2).replace('.', ','), q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const L = [[ 'Motoboy: ' + motoDe(mSel).nome, 'Mês: ' + R.mes ].map(q).join(';'), ['Data', 'Dia da semana', 'Folga', ...R.cols, 'Diária (R$)', 'Taxas iFood (R$)', 'Qtd. entregas', 'Total bairros (R$)', 'Total dia (R$)'].map(q).join(';')];
+  R.linhas.forEach(l => L.push([br(l.d), DOWN[new Date(l.d + 'T12:00').getDay()], l.folga ? 'sim' : '', ...R.cols.map(c => l.q[c] || ''), l.x ? n(l.diaria) : '', l.ifood ? n(l.ifood) : '', l.x ? l.qt : '', l.x ? n(l.tb) : '', l.x ? n(l.tot) : ''].map(q).join(';')));
+  const sm = k => R.linhas.reduce((s, l) => s + l[k], 0);
+  L.push(['Total do mês', '', '', ...R.cols.map(c => R.linhas.reduce((s, l) => s + (l.q[c] || 0), 0) || ''), n(sm('diaria')), n(sm('ifood')), sm('qt'), n(sm('tb')), n(sm('tot'))].map(q).join(';'));
+  if (R.pers.length) { L.push(''); L.push(['Pagamento', 'Período', 'Trabalhado (R$)', 'Vales (R$)', 'A pagar (R$)'].map(q).join(';'));
+    R.pers.forEach(r => L.push([br(r.pd), br(r.a) + ' a ' + br(r.b), n(r.tot), n(r.vales), n(r.pagar)].map(q).join(';'))); }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + L.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'motoboy-' + nm(motoDe(mSel).nome).replace(/ /g, '-') + '-' + R.mes + '.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
+
+// ---------- vales (dono e caixa): anotar por escrito ou falando ----------
+// Coleção "vales": { data, nome, quem (id do motoboy, se for motoboy), valor, obs, caixa (saiu da gaveta), por, ts }
+$('#vDt').value = hoje(); $('#vMes').value = hoje().slice(0, 7);
+const nomesVale = () => [...new Set([...motoboys().map(m => String(m.nome)), ...(DONO ? equipe.map(p => String(p.nome)) : []), ...vales.map(v => String(v.nome || ''))].filter(x => x && x !== 'Motoboy'))];
+const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\// ---------- voz (microfone do navegador, grátis) ----------');
+function lerVale(t) { const n = nm(t); let v = null;
+  const m = n.match(/(\d+(?:[ ,]\d{1,2})?)/); if (m) v = +m[1].replace(/[ ,]/, '.');
+  else { let s2 = 0, ok = false; n.split(' ').forEach(w => { if (ehN(w)) { s2 += UNI[w]; ok = true; } }); if (ok) v = s2; }
+  let quem = nomesVale().find(x => nm(x) && new RegExp('\\b' + escRe(nm(x)) + '\\b').test(n)) || '';
+  if (!quem) { const q = n.match(/\b(?:pro|pra|para o|para a|para|ao|do|da)\s+([a-z]{3,})/) || n.match(/^([a-z]{3,})\s+(?:pegou|levou|tirou|quer)/);
+    if (q && !ehN(q[1]) && !/^(reais|real|vale|caixa|dinheiro|motoboy)$/.test(q[1])) quem = q[1][0].toUpperCase() + q[1].slice(1); }
+  return { v, quem }; }
+$('#vTxt').addEventListener('input', () => { const r = lerVale($('#vTxt').value); if (r.quem) $('#vQuem').value = r.quem; if (r.v) $('#vVal').value = r.v; $('#vMsg').textContent = ''; });
+const vLimpa = () => { $('#vTxt').value = ''; $('#vQuem').value = ''; $('#vVal').value = ''; $('#vObs').value = ''; $('#vCx').checked = true; $('#vDt').value = $('#dt').value || hoje(); };
+$('#vLimpa').onclick = () => { vLimpa(); $('#vMsg').textContent = ''; };
+$('#vSal').onclick = async () => { const nome = $('#vQuem').value.trim(), valor = +$('#vVal').value;
+  if (!nome) { $('#vMsg').textContent = 'Diga pra quem é o vale.'; return $('#vQuem').focus(); }
+  if (!(valor > 0)) { $('#vMsg').textContent = 'Coloque o valor do vale.'; return $('#vVal').focus(); }
+  const mo = motoboys().find(m => nm(m.nome) === nm(nome)), d = $('#vDt').value || hoje();
+  $('#vSal').disabled = true; $('#vMsg').textContent = 'Salvando…';
+  try { await db.collection('vales').add({ data: d, nome: mo ? String(mo.nome) : nome, quem: mo ? mo.id : '', valor, obs: $('#vObs').value.trim(), caixa: $('#vCx').checked, por: QUEM, ts: Date.now() });
+    $('#vMsg').textContent = `Vale de ${brl(valor)} pra ${nome} anotado ✔`; vLimpa(); $('#vMes').value = d.slice(0, 7); renderVales(); }
+  catch (e) { $('#vMsg').textContent = DONO ? 'Não salvou. Verifique a internet.' : 'Não salvou. Verifique a internet. Se for a primeira vez, peça ao dono para liberar os vales.'; }
+  $('#vSal').disabled = false; };
+function renderVales() {
+  $('#vNomes').innerHTML = nomesVale().map(n => `<option value="${esc(n)}">`).join('');
+  const mes = $('#vMes').value || hoje().slice(0, 7), l = vales.filter(v => String(v.data).slice(0, 7) === mes).sort((a, b) => String(b.data).localeCompare(String(a.data)) || (+b.ts || 0) - (+a.ts || 0));
+  const por = {}; l.forEach(v => { const k = String(v.nome || '?'); (por[k] = por[k] || { t: 0, n: 0 }).t += +v.valor || 0; por[k].n++; });
+  $('#vTot').innerHTML = l.length ? '<table><tbody>' + Object.entries(por).sort((a, b) => b[1].t - a[1].t).map(([k, x]) => `<tr><td><b>${esc(k)}</b> <span class="mut">(${x.n} vale${x.n === 1 ? '' : 's'})</span></td><td class="num"><b>${brl(x.t)}</b></td></tr>`).join('') + `<tr><td>Total do mês</td><td class="num"><b>${brl(l.reduce((s, v) => s + (+v.valor || 0), 0))}</b></td></tr></tbody></table>` : '';
+  $('#vLst').innerHTML = l.length ? l.map(v => `<li><span>${esc(br(v.data).slice(0, 5))} · <b>${esc(v.nome)}</b><small>${v.caixa ? 'saiu do caixa' : 'não saiu do caixa'}${v.obs ? ' · ' + esc(v.obs) : ''}${v.por ? ' · anotado por ' + esc(v.por) : ''}</small></span><span class="num">${brl(v.valor)}</span>${DONO ? `<button class="del" data-del="vales/${esc(v.id)}">Apagar</button>` : '<span></span>'}</li>`).join('') : '<li class="mut">Nenhum vale neste mês.</li>';
+}
+$('#vMes').addEventListener('change', renderVales);
+// No fechamento: lembra os vales que saíram da gaveta naquele dia
+function fValeDica() { const d = $('#fDt').value || hoje(), t = vales.filter(v => v.data === d && v.caixa).reduce((s, v) => s + (+v.valor || 0), 0);
+  $('#fVale').hidden = !t; $('#fVale').innerHTML = t ? `Vales tirados do caixa neste dia: <b>${brl(t)}</b>. Some em "Pago com dinheiro do caixa".` : ''; }
+$('#fDt').addEventListener('change', fValeDica);
+
 // ---------- voz (microfone do navegador, grátis) ----------
 // Cada caixa de texto com microfone: [botão, texto do botão, onde aparece o que está sendo ouvido]
-const MIC = { txt: ['#mic', '#micL', '#part'], mTxt: ['#mMic', '#mMic span', '#mPart'], abG: ['#abGM', '#abGM span', '#abGP'], fG: ['#fGM', '#fGM span', '#fGP'] };
+const MIC = { txt: ['#mic', '#micL', '#part'], mTxt: ['#mMic', '#mMic span', '#mPart'], abG: ['#abGM', '#abGM span', '#abGP'], fG: ['#fGM', '#fGM span', '#fGP'], vTxt: ['#vMic', '#vMic span', '#vPart'] };
 let dAlvo = 'txt';
 const falar = alvo => () => { if (!DI) return; if (listening) { DI.stop(); return; } dAlvo = alvo;
   DI.start().catch(() => { Object.values(MIC).forEach(m => { $(m[0]).hidden = true; }); msg('Microfone não liberado — use o microfone do teclado.'); }); };
@@ -1151,10 +1268,11 @@ db.doc('cfg/geral').onSnapshot(s => { geral = s.exists ? Object.assign({}, s.dat
   if (s.exists) { const v = +s.data().meta, t = +s.data().troco; if (v > 0 && v < 100) meta = v; if (t > 0 && t !== trocoPad) { trocoPad = t; fLoad(); } }
   if (document.activeElement !== $('#meta')) $('#meta').value = meta; render(); }, () => {});
 sub('vendas', a => { vendas = a; vendasOk = true; renderEnt(); renderFEnt(); sincMoto(); }); sub('despesas', a => { desp = a; });
-sub('motodias', a => { mdiasAll = a; filtraMoto(); mdiasOk = true; if (!mDirty) carregaDia(); renderAcerto(); sincMoto(); });
+sub('motodias', a => { mdiasAll = a; filtraMoto(); mdiasOk = true; if (!mDirty) carregaDia(); renderAcerto(); renderRel(); sincMoto(); });
 sub('motopag', a => { mpagsAll = a; filtraMoto(); renderAcerto(); renderMsg(); });
+sub('vales', a => { vales = a; renderVales(); renderAcerto(); renderMsg(); renderRel(); fValeDica(); });
 db.doc('moto/config').onSnapshot(s => { if (s.exists) { const x = s.data(); mraw = Object.assign({}, x); delete mraw.id; mcfg = { diaria: +x.diaria || 0, bairros: Array.isArray(x.bairros) ? x.bairros : [], motoboys: Array.isArray(x.motoboys) ? x.motoboys : null }; }
-  mcfgOk = true; renderMSel(); filtraMoto(); sincBairros(); sincMoto(); renderCfg(); renderMot(); renderAcerto(); if (!mDirty) carregaDia(); }, () => {});
+  mcfgOk = true; renderMSel(); filtraMoto(); sincBairros(); sincMoto(); renderCfg(); renderMot(); renderAcerto(); pgLoad(); renderRel(); if (!mDirty) carregaDia(); }, () => {});
 // Ao voltar para o app (ex.: lançou em outro celular), busca de novo
 let ultimaVolta = Date.now();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - ultimaVolta > 30000 && !mDirty && !pend) { ultimaVolta = Date.now(); db.recarregar().catch(() => {}); } });

@@ -98,7 +98,7 @@
     };
   }
   // Na demonstração, imita o que o servidor bloqueia para funcionário (as mesmas regras do banco.sql)
-  const funcLe = (c, i) => ['cardapio', 'vendas', 'fechamentos'].includes(c) || (c === 'cfg' && i === 'geral');
+  const funcLe = (c, i) => ['cardapio', 'vendas', 'fechamentos', 'vales'].includes(c) || (c === 'cfg' && i === 'geral');
   function comoFuncionario(b) {
     return Object.assign({}, b, {
       async carregar(col) { const t = await b.carregar(col), o = {}; Object.keys(t).forEach(i => { if (funcLe(col, i)) o[i] = t[i]; }); return o; }

@@ -28,6 +28,8 @@ body:not(.func) .so-func{display:none!important}
 .fmoto:not(:empty){margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}.fmoto h3{margin:0 0 4px;font-size:16px}.fmoto table{margin:4px 0 0}.fmoto td{padding:3px 0}
 .cfidx{margin:8px 0 0;padding-left:20px;line-height:1.7}.cfsec{margin:0 0 -4px;color:var(--brn,inherit)}
 .salvabar:has(button:not([hidden])){margin-top:10px}#menu tr.sujo td:first-child input{border-color:var(--mus,#e0a800);box-shadow:0 0 0 2px rgba(224,168,0,.25)}
+.rel th,.rel td{white-space:nowrap;padding:4px 6px;font-size:13px}.rel tr.folga td{color:var(--mut,#888)}.rel tfoot td{font-weight:700;border-top:2px solid var(--line)}.rel tr.semana td{border-top:2px solid var(--line)}
+#mFolga.on{background:var(--mus,#e0a800);color:#000}
 .mgr{margin:12px 0 0;font-size:15px;display:flex;justify-content:space-between;gap:8px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
@@ -220,7 +222,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 <header class="band top"><div class="wrap">
   <div class="tl"><h1 id="nomeLoja">Minha lanchonete</h1><button class="sair" type="button">Sair</button></div>
   <p id="hojeTxt">Caixa da lanchonete</p>
-  <nav class="vw" aria-label="Seções"><a href="#caixa" id="lkC" aria-current="page">Caixa</a><a href="#motoboy" id="lkM" class="so-dono">Motoboy</a><a href="#config" id="lkE" class="so-dono">⚙ Configurações</a></nav>
+  <nav class="vw" aria-label="Seções"><a href="#caixa" id="lkC" aria-current="page">Caixa</a><a href="#motoboy" id="lkM" class="so-dono">Motoboy</a><a href="#vales" id="lkV">Vales</a><a href="#config" id="lkE" class="so-dono">⚙ Configurações</a></nav>
   <div class="tabs" id="tabs">
     <button data-p="hoje" aria-pressed="true">Hoje</button>
     <button data-p="7d" aria-pressed="false">7 dias</button>
@@ -274,6 +276,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     <div class="row"><label>Dia<input type="date" id="fDt"></label><label>Fundo de troco (R$)<input id="fTr" type="number" step="0.01" inputmode="decimal"></label></div>
     <div class="row" style="margin-top:8px"><label>Dinheiro contado na gaveta<input id="fDi" type="number" step="0.01" inputmode="decimal" placeholder="tudo, com o troco"></label>
       <label>Pago com dinheiro do caixa<input id="fSa" type="number" step="0.01" inputmode="decimal" placeholder="ex.: motoboy, compras"></label></div>
+    <p class="mut" id="fVale" style="margin:6px 0 0" hidden></p>
     <details class="gvd"><summary>Contar a gaveta escrevendo ou falando</summary>
       <textarea id="fG" class="gvt" aria-label="O que tem na gaveta" placeholder="Ex.: 4 notas de 100, 7 de 50, 12 de 20, 9 de 10 e moedas: 15 de 1 real"></textarea>
       <div id="fGP" class="mut"></div>
@@ -346,6 +349,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     </div>
     <div class="row" style="margin-top:10px">
       <label>Diária (fixo)<input id="mDia" type="number" step="0.01" inputmode="decimal"></label>
+      <button class="gho" id="mFolga" type="button" style="flex:0 0 auto;align-self:flex-end">Folga</button>
       <label>Taxa iFood do dia (R$)<input id="mIf" type="number" step="0.01" inputmode="decimal" placeholder="0,00"></label>
     </div>
     <p class="mut" style="margin:12px 0 0">Entregas do dia (pagas pelo repasse de cada bairro) — confira ou ajuste no + e −:</p>
@@ -388,16 +392,42 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     </div>
   </div>
 </div></section>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="card"><h2 style="margin-bottom:4px">Relatório do mês</h2>
+    <div class="row"><label style="flex:0 1 200px">Mês<input type="month" id="rMes"></label><button class="sec" id="rBaixa" style="flex:0 0 auto;align-self:flex-end">Baixar planilha</button></div>
+    <div class="scroll" style="margin-top:10px"><table class="rel"><thead id="rCab"></thead><tbody id="rCorpo"></tbody><tfoot id="rPe"></tfoot></table></div>
+    <h3 style="margin:16px 0 4px">Por pagamento</h3><div id="rPer"></div></div>
+</div></section>
 <section class="band" style="padding-top:0"><div class="wrap g2">
   <div class="card"><h2>Desde o último pagamento</h2><ul class="lst" id="mDias"></ul>
     <h2 style="margin-top:20px">Pagamentos feitos</h2><ul class="lst" id="mPags"></ul></div>
+</div></section>
+</div>
+<div id="vVales" hidden>
+<section class="band"><div class="wrap g2">
+  <div class="card"><h2 style="margin:0 0 4px">Anotar vale</h2>
+    <p class="mut" style="margin:0 0 8px">Escreva ou fale, por exemplo: <i>"vale de 50 pro Léo"</i>. Confira e toque em <b>Salvar vale</b>.</p>
+    <textarea id="vTxt" style="min-height:64px" placeholder="Ex.: vale de 50 reais pro Léo"></textarea>
+    <div id="vPart" class="mut"></div>
+    <div class="row"><button id="vMic" class="micb peq" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9h-2z"/></svg><span>Falar</span></button></div>
+    <div class="row" style="margin-top:8px"><label>Pra quem<input id="vQuem" list="vNomes" placeholder="Nome" autocomplete="off"></label><datalist id="vNomes"></datalist>
+      <label style="flex:0 1 130px">Valor R$<input id="vVal" type="number" step="0.01" min="0" inputmode="decimal"></label>
+      <label style="flex:0 1 160px">Dia<input id="vDt" type="date"></label></div>
+    <label style="display:block;margin-top:8px">Observação<input id="vObs" placeholder="opcional"></label>
+    <label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="vCx" checked style="width:auto"> Saiu do dinheiro do caixa</label>
+    <div class="row salvabar" style="margin-top:10px"><button class="pri" id="vSal">Salvar vale</button><button class="gho" id="vLimpa">Limpar</button></div>
+    <p class="mut" id="vMsg" role="status" style="min-height:1.3em"></p></div>
+  <div class="card"><h2 style="margin:0 0 4px">Vales anotados</h2>
+    <div class="row"><label style="flex:0 1 200px">Mês<input type="month" id="vMes"></label></div>
+    <div id="vTot" style="margin-top:8px"></div>
+    <ul class="lst" id="vLst"></ul></div>
 </div></section>
 </div>
 <div id="vConfig" hidden>
 <section class="band"><div class="wrap">
   <div class="card"><h2 style="margin:0 0 4px">Configurações</h2>
     <p class="mut" style="margin:0">Aqui você cadastra tudo o que vale para a loja inteira:</p>
-    <ul class="cfidx"><li><a href="#cfMot">Motoboys</a>: nome, WhatsApp e diária</li><li><a href="#cfBai">Taxa de entrega por bairro</a>: quanto cobra e quanto repassa</li><li><a href="#cfTx">Taxas da maquininha e do iFood</a>: débito, crédito, Pix, iFood</li><li><a href="#cfEq">Equipe e acesso</a>: convidar funcionário e diárias</li></ul></div>
+    <ul class="cfidx"><li><a href="#cfMot">Motoboys</a>: nome, WhatsApp e diária</li><li><a href="#cfBai">Taxa de entrega por bairro</a>: quanto cobra e quanto repassa</li><li><a href="#cfPg">Pagamento do motoboy</a>: semanal, quinzenal, mensal</li><li><a href="#cfTx">Taxas da maquininha e do iFood</a>: débito, crédito, Pix, iFood</li><li><a href="#cfEq">Equipe e acesso</a>: convidar funcionário e diárias</li></ul></div>
 </div></section>
 <section class="band" style="padding-top:0"><div class="wrap g2">
   <div class="card tb"><h2 id="cfMot">Motoboys</h2>
@@ -413,6 +443,13 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     <div class="row" style="margin-top:10px"><button class="gho" id="cAdd">+ Bairro</button><button class="sec" id="cSal">Salvar tabela</button></div>
     <p class="mut" id="cMsg" role="status" style="margin:8px 0 0"></p>
   </div>
+  <div class="card tb" id="pgBox"><h2 id="cfPg">Pagamento do motoboy</h2>
+    <p class="mut" style="margin:0 0 8px">Como você acerta com os motoboys. Usado no relatório do mês e no "próximo acerto".</p>
+    <div class="row"><label>Paga<select id="pgFreq"><option value="diario">Todo dia</option><option value="semanal">Toda semana</option><option value="quinzenal">A cada 15 dias (quinzenal)</option><option value="mensal">Uma vez por mês</option></select></label>
+      <label>Último pagamento feito em<input type="date" id="pgRef"></label></div>
+    <div class="row" style="margin-top:8px"><label>O pagamento cobre<select id="pgAte"><option value="vespera">até o dia anterior</option><option value="dia">até o próprio dia</option></select></label></div>
+    <p class="mut" id="pgPrev" style="margin:8px 0 0"></p>
+    <div class="row salvabar"><button class="pri" id="pgSal" hidden>Salvar pagamento</button><span class="mut" id="pgMsg" role="status"></span></div></div>
   <div class="card tb" id="txBox"><h2 id="cfTx">Taxas da maquininha e do iFood</h2>
     <p class="mut" style="margin:4px 0 6px">Quanto cada forma desconta. Entra nas despesas e no lucro.</p>
     <div class="row"><label>Débito %<input id="txDb" data-tx="debito" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 1,99"></label>
