@@ -258,11 +258,19 @@ function render() {
   $('#mgRes').textContent = (comC.length ? `Lucro bruto dos produtos no período: ${brl(lb)}${rc ? ' (margem média ' + Math.round(lb / rc * 100) + '%)' : ''}. ` : '') +
     (menu.length - comC.length ? `${menu.length - comC.length} item(ns) ainda sem custo — preencha no cardápio.` : '');
   const rep2 = new Set(V.filter(v => sigV(v) && V.some(w => w.id !== v.id && w.data === v.data && sigV(w) === sigV(v) && (+w.ts || 0) <= (+v.ts || 0) && (+v.ts || 0) - (+w.ts || 0) < 20 * 60000 && !(w.ts === v.ts && w.id > v.id))).map(v => v.id));
-  const H = [...V.map(v => ({ k: 'vendas', id: v.id, rep: rep2.has(v.id), data: v.data, ts: +v.ts || 0, t: (v.rot ? 'Pedido ' + v.rot : 'Vendas') + ': ' + (v.itens || []).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), val: sumV(v) })),
-    ...D.map(x => ({ k: 'despesas', id: x.id, data: x.data, ts: +x.ts || 0, t: fixCat(x.tipo) + (x.descricao ? ' – ' + x.descricao : ''), val: -(+x.valor || 0) })),
-    ...M.map(x => ({ k: 'motodias', id: x.id, data: x.data, ts: +x.ts || 0, t: 'Motoboy do dia (diária, iFood e entregas)', val: -mTot(x) }))]
-    .filter(h => DONO || h.k === 'vendas').sort((x, y) => String(y.data).localeCompare(String(x.data)) || y.ts - x.ts).slice(0, 60);
-  $('#hist').innerHTML = H.length ? H.map(h => `<li><span>${esc(h.t)}${h.rep ? '<span class="bx">repetido?</span>' : ''}<small>${br(h.data)}${h.rep ? ' · igual a outro lançado pouco antes: confira e apague se for repetido' : ''}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`).join('') : '<li class="mut">Nada lançado ainda neste período.</li>';
+  // Lista de vendas: nome do cliente e horário, a mais nova em cima, separada por dia
+  const hora = t => t ? new Date(+t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+  const nomeV = v => v.rot || v.mesa || (v.tipo === 'entrega' || v.bairro ? 'Entrega ' + (v.bairro || '') : 'Balcão');
+  const pgV = v => Object.entries(v.pagamento || {}).filter(([, x]) => +x > 0).map(([k]) => PAGN[k] || k).join(' + ');
+  const H = [...V.map(v => ({ k: 'vendas', id: v.id, rep: rep2.has(v.id), data: v.data, ts: +v.ts || 0, n: nomeV(v),
+      t: (v.itens || []).filter(i => !ehTaxa(i.nome)).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), x: [v.bairro && (v.rot || v.mesa) ? v.bairro : '', pgV(v)].filter(Boolean).join(' · '), val: sumV(v) })),
+    ...D.map(x => ({ k: 'despesas', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Despesa', t: fixCat(x.tipo) + (x.descricao ? ' – ' + x.descricao : ''), val: -(+x.valor || 0) })),
+    ...M.map(x => ({ k: 'motodias', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Motoboy do dia', t: 'diária, iFood e entregas', val: -mTot(x) }))]
+    .filter(h => DONO || h.k === 'vendas').sort((x, y) => String(y.data).localeCompare(String(x.data)) || y.ts - x.ts).slice(0, 300);
+  $('#histR').innerHTML = V.length ? `<p class="mut" style="margin:0">${V.length} venda${V.length > 1 ? 's' : ''}${DONO ? ' · total ' + brl(fat) : ''}</p>` : '';
+  let dia0 = '';
+  $('#hist').innerHTML = H.length ? H.map(h => { const cab = h.data !== dia0 && (dia0 = h.data) ? `<li class="hd">${br(h.data)}</li>` : '';
+    return cab + `<li><span><span class="hn"><span class="hr">${hora(h.ts)}</span>${esc(h.n)}</span>${h.rep ? '<span class="bx">repetido?</span>' : ''}<small>${esc(h.t)}${h.x ? ' · ' + esc(h.x) : ''}${h.rep ? ' · igual a outro lançado pouco antes: confira e apague se for repetido' : ''}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`; }).join('') : '<li class="mut">Nada lançado ainda neste período.</li>';
 }
 
 function renderMenu() {
@@ -471,7 +479,7 @@ async function processar(t, img) {
   if (!pedidos.length && !ds2.length) { pend = null; renderPrev(); msg('Não encontrei itens. Tente: "vendi 10 x-burguer e 5 refrigerante lata".'); return; }
   pend = { data: dd, texto: t, pedidos, despesas: ds2, aviso, editando: null };
   // Tudo certo (itens do cardápio com preço, sem repetição, bairro da tabela)? Salva sozinho e deixa desfazer.
-  const porque = autoOn() ? naoSeguro(pend, viaIA) : null;
+  const porque = autoOn() ? (img ? 'veio de foto: confira e acrescente o que faltar' : naoSeguro(pend, viaIA)) : null;
   if (autoOn() && !porque) { await salvar(null, true); return; }
   pend.motivo = porque || '';
   msg(''); renderPrev();
@@ -621,6 +629,9 @@ $('#prev').addEventListener('change', e => { const t = e.target; if (!pend) retu
   renderPrev(); });
 $('#prev').addEventListener('click', async e => { const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.fechaok !== undefined) { $('#prev').innerHTML = ''; ultimo = null; return; }
+  if (t.dataset.edsal !== undefined) { t.disabled = true; // a venda pode demorar um instante para chegar na lista
+    for (let i = 0; i < 20 && !abrirEd(t.dataset.edsal); i++) await new Promise(r => setTimeout(r, 200));
+    if (pend && pend.editando) { ultimo = null; msg('Acrescente o que faltou e toque em Salvar.'); } else { t.disabled = false; msg('Não achei a venda ainda. Tente pela aba Vendas.'); } return; }
   if (t.dataset.desfaz !== undefined && ultimo) { const u = ultimo; ultimo = null; t.disabled = true;
     try { for (const k of u.ids) await db.doc(k).delete(); } catch (er) { msg('Não consegui desfazer tudo: apague na lista de lançamentos.'); return; }
     pend = Object.assign(u.pend, { motivo: '' }); renderPrev(); msg('Desfeito: nada ficou salvo. Corrija e toque em Salvar.'); return; }
@@ -664,8 +675,9 @@ async function salvar(btn, auto) {
   // Depois de salvar: troco de cada pedido e o botão para mandar as entregas ao motoboy
   const util = peds.filter(p => p.ent || trocoDe(p) != null);
   const resumo = auto ? peds.map(p => `<p style="margin:0 0 6px"><b>${esc(p.rot || (p.ent ? p.ent.bairro : 'Balcão'))}</b> · ${esc(p.itens.map(i => i.qtd + ' ' + i.nome).join(', '))} · <b>${brl(tP(p))}</b>${p.pg ? ' · ' + esc(FORMAS[p.pg]) : ''}</p>`).join('') : '';
-  const desf = ultimo ? '<button class="gho mini" data-desfaz style="margin:8px 8px 0 0">Desfazer</button>' : '';
-  if (!util.length && (auto || ultimo)) $('#prev').innerHTML = `<div class="okbox">${resumo}${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
+  const vid = !ed && peds.length === 1 ? ids.find(x => x.startsWith('vendas/')) : null;
+  const desf = (vid ? `<button class="sec mini" data-edsal="${esc(vid)}" style="margin:8px 8px 0 0">+ Acrescentar itens</button>` : '') + (ultimo ? '<button class="gho mini" data-desfaz style="margin:8px 8px 0 0">Desfazer</button>' : '');
+  if (!util.length && (auto || ultimo || vid)) $('#prev').innerHTML = `<div class="okbox">${resumo}${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
   if (util.length) $('#prev').innerHTML = `<div class="okbox">${resumo}${util.map((p, i) => { const tr = trocoDe(p), nome = p.rot || (p.ent ? p.ent.bairro : 'Pedido ' + (i + 1));
     return `<div class="okp"><span><b>${esc(nome)}</b> · ${brl(tP(p))}${tr != null ? `<small>${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta ' + brl(-tr)} (paga com ${brl(p.pagaCom)})</small>` : ''}</span>
       ${p.ent ? `<a class="zap" href="${zapMoto(msgMoto(p), p.moto)}" target="_blank" rel="noopener">Mandar pro ${motoboys().length > 1 ? esc(motoDe(p.moto).nome) : 'motoboy'}</a>` : ''}</div>`; }).join('')}
@@ -673,18 +685,20 @@ async function salvar(btn, auto) {
     ${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
 }
 // Corrigir um lançamento da lista: abre de novo na conferência
-$('#hist').addEventListener('click', e => { const b = e.target.closest('[data-ed]'); if (!b) return;
-  const [k, id] = b.dataset.ed.split('/');
-  if (k === 'vendas') { const v = vendas.find(x => x.id === id); if (!v) return;
+$('#hist').addEventListener('click', e => { const b = e.target.closest('[data-ed]'); if (b) abrirEd(b.dataset.ed); });
+function abrirEd(ref) {
+  const [k, id] = ref.split('/');
+  if (k === 'vendas') { const v = vendas.find(x => x.id === id); if (!v) return false;
     const its = (v.itens || []).map(i => ({ nome: i.nome, cat: i.cat || 'outro', qtd: +i.qtd || 0, preco: +i.preco || 0, novo: false }));
     const p = novoPed({ rotulo: v.rot || v.mesa || '', bairro: v.bairro || '', endereco: v.endereco || '', pagamento: Object.keys(v.pagamento || {}).find(x => +v.pagamento[x] > 0), pagaCom: v.pagaCom, moto: v.moto }, its);
     // a taxa guardada na venda vale mais que a da tabela (a tabela pode ter mudado depois)
     const tx = its.find(i => ehTaxa(i.nome)); if (p.ent && tx) p.ent.taxa = +tx.preco || 0;
     pend = { data: v.data, texto: v.texto || '', pedidos: [p], despesas: [], aviso: '', editando: { k, id, ts: v.ts } }; }
-  else if (k === 'despesas') { const d = desp.find(x => x.id === id); if (!d) return;
+  else if (k === 'despesas') { const d = desp.find(x => x.id === id); if (!d) return false;
     pend = { data: d.data, texto: '', pedidos: [], despesas: [{ tipo: fixCat(d.tipo), descricao: d.descricao || '', valor: +d.valor || 0 }], aviso: '', editando: { k, id, ts: d.ts } }; }
-  else return;
-  msg(''); renderPrev(); $('#prev').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  else return false;
+  mostraAba('lanc'); msg(''); renderPrev(); $('#prev').scrollIntoView({ behavior: 'smooth', block: 'start' }); return true;
+}
 $('#limpar').onclick = () => { $('#txt').value = ''; $('#thumb').hidden = true; $('#part').textContent = ''; pend = null; renderPrev(); msg(''); };
 
 // ---------- cardápio por foto ----------
@@ -1125,11 +1139,22 @@ $('#mCalc').onclick = async () => {
   dia.ent = ent; dia.auto = false; if (r2.ifood != null) { dia.ifood = +r2.ifood || 0; $('#mIf').value = dia.ifood; }
   $('#mTxt').value = ''; agenda();
 };
+// ---------- abas do caixa (Lançar, Vendas, Gaveta; Resumo e Cardápio só para o dono) ----------
+let aba = sessionStorage.getItem('bc-aba') || 'lanc';
+function mostraAba(a) {
+  if (!DONO && (a === 'res' || a === 'card')) a = 'lanc';
+  aba = a; sessionStorage.setItem('bc-aba', a);
+  document.querySelectorAll('#vCaixa [data-aba]').forEach(s => { s.hidden = s.dataset.aba !== a; });
+  document.querySelectorAll('#sub button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.a === a)));
+  $('#tabs').hidden = $('#vCaixa').hidden || a === 'gav' || (!DONO && a !== 'vend');
+}
+$('#sub').addEventListener('click', e => { const b = e.target.closest('button[data-a]'); if (b) { mostraAba(b.dataset.a); window.scrollTo({ top: 0 }); } });
 function rota() {
   // Configurações junta motoboys, bairros, taxas e equipe (o antigo #equipe abre aqui; #cf… são os atalhos de dentro dela)
   const h = location.hash, v = h === '#vales' ? 'vales' : !DONO ? 'caixa' : h === '#motoboy' ? 'motoboy' : (h === '#config' || h === '#equipe' || h.startsWith('#cf')) ? 'config' : 'caixa';
   $('#vCaixa').hidden = v !== 'caixa'; $('#vVales').hidden = v !== 'vales'; $('#vMoto').hidden = v !== 'motoboy'; $('#vConfig').hidden = v !== 'config'; $('#tabs').hidden = v !== 'caixa';
   [['#lkC', 'caixa'], ['#lkV', 'vales'], ['#lkM', 'motoboy'], ['#lkE', 'config']].forEach(([s, n]) => { if (n === v) $(s).setAttribute('aria-current', 'page'); else $(s).removeAttribute('aria-current'); });
+  mostraAba(aba);
   if (v === 'config') { renderAc(); if (h.startsWith('#cf')) { const el = document.querySelector(h); if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' })); } }
 }
 window.addEventListener('hashchange', rota); rota(); renderMSel(); renderMot(); carregaDia(); renderAcerto(); renderCfg(); renderEq();
