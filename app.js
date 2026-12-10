@@ -221,13 +221,14 @@ function render() {
   const [a, b] = range(), inR = x => String(x.data) >= a && String(x.data) <= b;
   const V = vendas.filter(inR), D = desp.filter(inR), M = mdias.filter(inR);
   const mot = M.reduce((s, x) => s + mTot(x), 0);
-  const fat = V.reduce((s, v) => s + sumV(v), 0), gas = D.reduce((s, d) => s + (+d.valor || 0), 0) + mot, luc = fat - gas;
+  const tax = fechs.filter(inR).reduce((s, f) => s + taxaDe(f), 0);
+  const fat = V.reduce((s, v) => s + sumV(v), 0), gas = D.reduce((s, d) => s + (+d.valor || 0), 0) + mot + tax, luc = fat - gas;
   const byC = {}, byP = {}; let itens = 0;
   V.forEach(v => (v.itens || []).forEach(i => { const q = +i.qtd || 0, t = q * (+i.preco || 0), c = CATS[i.cat] ? i.cat : 'outro', k = String(i.nome || '?'); itens += q;
     (byC[c] = byC[c] || { q: 0, t: 0 }).q += q; byC[c].t += t; (byP[k] = byP[k] || { q: 0, t: 0 }).q += q; byP[k].t += t; }));
   $('#kpis').innerHTML = !DONO ? `<div class="k"><span class="mut">Vendas</span><b>${brl(fat)}</b></div>
     <div class="k"><span class="mut">Itens vendidos</span><b>${itens.toLocaleString('pt-BR')}</b></div>` : `<div class="k"><span class="mut">Vendas</span><b>${brl(fat)}</b></div>
-    <div class="k"><span class="mut">Despesas</span><b>${brl(gas)}</b></div>
+    <div class="k"><span class="mut">Despesas</span><b>${brl(gas)}</b>${tax > 0 ? `<span class="mut">inclui ${brl(tax)} de taxas de cartão/iFood</span>` : ''}</div>
     <div class="k lu"><span class="mut">Lucro</span><b style="color:${luc < 0 ? '#ff8a7a' : '#8ff0b0'}">${brl(luc)}</b>${fat ? `<span class="mut">Margem real: ${Math.round(luc / fat * 100)}% das vendas</span>` : ''}</div>
     <div class="k"><span class="mut">Itens vendidos</span><b>${itens.toLocaleString('pt-BR')}</b></div>`;
   let ca = a; if (per === 'hoje') { const d = new Date(); d.setDate(d.getDate() - 6); ca = ds(d); }
@@ -338,7 +339,7 @@ function localPedidos(t) {
     }
     const pc = base.match(/(?:troco\s*(?:pra|para|de)|pag(?:a|ar|ou)\s*com|vai\s*(?:dar|pagar)\s*(?:com)?|nota\s*de)\s*(?:r\$\s*)?(\d+(?:[.,]\d+)?)/);
     if (pc) base = base.replace(pc[0], ' ');
-    const pg = /\bpix\b/.test(base) ? 'pix' : /cartao|credito|debito/.test(base) ? 'cartao' : /dinheiro|troco/.test(base) || pc ? 'dinheiro' : null;
+    const pg = /\bpix\b/.test(base) ? 'pix' : /debito/.test(base) ? 'debito' : /credito/.test(base) ? 'credito' : /cartao/.test(base) ? 'cartao' : /dinheiro|troco/.test(base) || pc ? 'dinheiro' : null;
     const r = local(base);
     if (r.vendas.length) pedidos.push({ itens: r.vendas, rotulo: blk.rot, bairro: bai, pagamento: pg, pagaCom: pc ? parseFloat(pc[1].replace(',', '.')) : null });
     despesas.push(...r.despesas); });
@@ -361,7 +362,7 @@ ${equipe.length ? 'Equipe paga por dia (se disser que a pessoa trabalhou, lance 
 PEDIDOS: se a pessoa falou de pedidos, clientes, mesas ou entregas separados (ex.: "primeiro pedido… outro pedido…", "a mesa 2 pediu…", "pro João…"), devolva cada um como um item de "pedidos", na ordem em que foram ditos, com "rotulo" curto se ela deu um nome (ex.: "Mesa 2", "João", "iFood"), senão rotulo null. Se for uma lista única (o total do dia, um papel com tracinhos), devolva UM pedido só. Nunca junte nem some itens de pedidos diferentes. Inclua TODOS os itens citados, mesmo os que não estão no cardápio.
 Bairros de entrega cadastrados (nome | taxa): ${bairrosEnt().map(b => b.nome + ' | ' + (+b.taxa || 0)).join('; ') || '(nenhum)'}.
 ENTREGA: palavras como "entrega", "entregar", "levar", "manda pro", "no bairro", ou o nome de um bairro indicam que o pedido é de entrega. O nome do bairro e do cliente podem vir com erro de transcrição (ex.: "Magalhãs" = "Magalhães"). "pedido da Ingrid" = rotulo "Ingrid". Se disser só "fora" (fora da cidade) e houver um bairro "Fora" na lista, use "Fora", a menos que diga o nome de um lugar da lista.
-Em CADA pedido informe também: "bairro" = se for entrega, o bairro cadastrado mais parecido com o que foi dito (se não houver parecido, escreva como foi dito); null se for retirada/balcão ou não disse. "endereco" = rua/número/referência se foi dito, senão null. "pagamento" = "dinheiro", "pix", "cartao", "ifood" ou null. "pagaCom" = quanto o cliente vai dar em dinheiro (ex.: "troco pra 50", "vai pagar com 100", "vai dar uma nota de 50") em número, senão null. NÃO coloque a taxa de entrega nem o troco como itens: o app soma a taxa pela tabela de bairros e calcula o troco.
+Em CADA pedido informe também: "bairro" = se for entrega, o bairro cadastrado mais parecido com o que foi dito (se não houver parecido, escreva como foi dito); null se for retirada/balcão ou não disse. "endereco" = rua/número/referência se foi dito, senão null. "pagamento" = "dinheiro", "pix", "debito", "credito", "cartao" (cartão sem dizer qual), "ifood" ou null. "pagaCom" = quanto o cliente vai dar em dinheiro (ex.: "troco pra 50", "vai pagar com 100", "vai dar uma nota de 50") em número, senão null. NÃO coloque a taxa de entrega nem o troco como itens: o app soma a taxa pela tabela de bairros e calcula o troco.
 Responda SÓ com JSON: {"data":null,"pedidos":[{"rotulo":null,"bairro":null,"endereco":null,"pagamento":null,"pagaCom":null,"itens":[{"id":"...","nome":"...","categoria":"lanche","qtd":1,"preco":null}]}],"despesas":[{"tipo":"Insumos / mercado","descricao":"...","valor":0}]}`;
   try { return await pedirJSON(prompt, img ? { images: [img] } : {}); }
   catch (e) { ultErr = e && e.code; return null; }
@@ -432,7 +433,7 @@ async function processar(t, img) {
 }
 
 // ---------- entrega, pagamento e troco de cada pedido ----------
-const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão', ifood: 'iFood' };
+const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', cartao: 'Cartão', ifood: 'iFood' };
 const ehTaxa = n => /taxa\s*(?:de\s*)?entrega|^entrega$|^taxa$/.test(nm(n));
 // Bairro parecido: aceita pequenos erros do reconhecimento de voz ("magalhãs", "magalaes" = Magalhães)
 const lev = (a, b) => { if (!a.length || !b.length) return a.length || b.length; let p = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -766,14 +767,29 @@ $('#abBt').onclick = async () => {
 // ---------- fechamento ----------
 $('#fDt').value = hoje();
 const fG = id => +$('#' + id).value || 0;
-const fVals = () => ({ troco: fG('fTr'), contado: fG('fDi'), saidas: fG('fSa'), pix: fG('fPx'), cartao: fG('fCa'), ifood: fG('fIf') });
+const fVals = () => ({ troco: fG('fTr'), contado: fG('fDi'), saidas: fG('fSa'), pix: fG('fPx'), debito: fG('fDb'), credito: fG('fCr'), cartao: fG('fDb') + fG('fCr'), ifood: fG('fIf') });
+// Cartão separado em débito e crédito (fechamentos antigos só têm "cartao": contam como débito)
+const cDeb = f => f.debito !== undefined ? +f.debito || 0 : (f.credito === undefined ? +f.cartao || 0 : 0);
+const cCre = f => +f.credito || 0;
+// Taxas da maquininha e do iFood (% que descontam), guardadas em cfg/geral.taxas pelo dono
+const TXK = { debito: 'Débito', credito: 'Crédito', pix: 'Pix', ifood: 'iFood' };
+const txs = () => (geral && typeof geral.taxas === 'object' && geral.taxas) || {};
+const taxaDe = f => { const t = txs(); return (cDeb(f) * (+t.debito || 0) + cCre(f) * (+t.credito || 0) + (+f.pix || 0) * (+t.pix || 0) + (+f.ifood || 0) * (+t.ifood || 0)) / 100; };
+function txLoad() { document.querySelectorAll('[data-tx]').forEach(i => { if (document.activeElement !== i) { const v = +txs()[i.dataset.tx]; i.value = v ? v : ''; } });
+  const t = txs(), n = Object.keys(TXK).filter(k => +t[k] > 0); $('#txBox').querySelector('summary').textContent = 'Taxas da maquininha e do iFood' + (n.length ? ': ' + n.map(k => TXK[k] + ' ' + String(+t[k]).replace('.', ',') + '%').join(' · ') : ' (%)'); }
+$('#txBox').addEventListener('change', async e => { const i = e.target.closest('[data-tx]'); if (!i || !DONO) return;
+  const t = Object.assign({}, txs()); document.querySelectorAll('[data-tx]').forEach(x => { t[x.dataset.tx] = Math.max(0, Math.min(50, +String(x.value).replace(',', '.') || 0)); });
+  $('#txMsg').textContent = 'Salvando…';
+  try { await salvaGeral({ taxas: t }); geral.taxas = t; $('#txMsg').textContent = 'Taxas salvas ✔'; txLoad(); fCalc(); render(); }
+  catch (err) { $('#txMsg').textContent = 'Não salvou. Verifique a internet.'; } });
 const fDin = v => (+v.contado || 0) - (+v.troco || 0) + (+v.saidas || 0);
 function fCalc() {
   const v = fVals(), d = $('#fDt').value, din = fDin(v), out = v.pix + v.cartao + v.ifood, rec = din + out,
     lan = vendas.filter(x => x.data === d).reduce((s, x) => s + sumV(x), 0), df = rec - lan;
   $('#fRes').innerHTML = `<tr><td>Dinheiro das vendas<small class="mut" style="display:block">gaveta − troco + o que saiu do caixa</small></td><td class="num">${brl(din)}</td></tr>
-    <tr><td>Pix + cartão + iFood</td><td class="num">${brl(out)}</td></tr><tr><td><b>Total recebido</b></td><td class="num"><b>${brl(rec)}</b></td></tr>
-    <tr><td>Vendas lançadas no painel (${br(d)})</td><td class="num">${brl(lan)}</td></tr>`;
+    <tr><td>Pix + débito + crédito + iFood</td><td class="num">${brl(out)}</td></tr><tr><td><b>Total recebido</b></td><td class="num"><b>${brl(rec)}</b></td></tr>
+    <tr><td>Vendas lançadas no painel (${br(d)})</td><td class="num">${brl(lan)}</td></tr>` +
+    (DONO && taxaDe(v) > 0 ? `<tr><td>Taxas descontadas (cartão, Pix, iFood)<small class="mut" style="display:block">estimativa pelas suas taxas</small></td><td class="num">− ${brl(taxaDe(v))}</td></tr>` : '');
   const st = $('#fSt');
   if (!v.contado && !out) { st.textContent = ''; st.className = 'fst'; return; }
   if (Math.abs(df) < 1) { st.textContent = 'Bateu ✔'; st.className = 'fst ok'; }
@@ -788,7 +804,8 @@ function fLoad(force) {
   // Com abertura registrada, o troco vem dela. O dono pode corrigir aqui mesmo (inclusive em dia já fechado).
   $('#fTr').readOnly = !!ab && !DONO;
   $('#fAb').textContent = ab ? `Aberto às ${hora(ab.ts)}${ab.por ? ' por ' + ab.por : ''} com ${brl(ab.troco)} de troco.${ab.corrigidoTs ? ' (corrigido; era ' + brl(ab.original) + ')' : ''}${DONO && fechado(f) ? ' Se estiver errado, corrija o fundo de troco e salve de novo.' : ''}` : 'Sem abertura registrada neste dia: digite o fundo de troco.';
-  [['fDi', 'contado'], ['fSa', 'saidas'], ['fPx', 'pix'], ['fCa', 'cartao'], ['fIf', 'ifood']].forEach(([i, k]) => { $('#' + i).value = f && +f[k] ? +f[k] : ''; });
+  [['fDi', 'contado'], ['fSa', 'saidas'], ['fPx', 'pix'], ['fIf', 'ifood']].forEach(([i, k]) => { $('#' + i).value = f && +f[k] ? +f[k] : ''; });
+  $('#fDb').value = f && cDeb(f) ? cDeb(f) : ''; $('#fCr').value = f && cCre(f) ? cCre(f) : '';
   $('#fMsg').textContent = fechado(f) ? 'Fechamento já salvo para este dia' + (f.fechadoPor ? ' (' + f.fechadoPor + ')' : '') : ''; fCalc();
 }
 $('.fc').addEventListener('input', e => { if (e.target.id !== 'fDt') fCalc(); });
@@ -804,8 +821,8 @@ $('#fSal').onclick = async () => {
   $('#fSal').disabled = false;
 };
 function fPie(a, b) {
-  const F = fechs.filter(x => String(x.data) >= a && String(x.data) <= b), s = { Dinheiro: 0, Pix: 0, 'Cartão': 0, iFood: 0 };
-  F.forEach(x => { s.Dinheiro += Math.max(0, fDin(x)); s.Pix += +x.pix || 0; s['Cartão'] += +x.cartao || 0; s.iFood += +x.ifood || 0; });
+  const F = fechs.filter(x => String(x.data) >= a && String(x.data) <= b), s = { Dinheiro: 0, Pix: 0, 'Débito': 0, 'Crédito': 0, iFood: 0 };
+  F.forEach(x => { s.Dinheiro += Math.max(0, fDin(x)); s.Pix += +x.pix || 0; s['Débito'] += cDeb(x); s['Crédito'] += cCre(x); s.iFood += +x.ifood || 0; });
   const e = Object.entries(s).filter(x => x[1] > 0), t = e.reduce((m, x) => m + x[1], 0);
   $('#fPie').innerHTML = t ? pie(e, t) : '<p class="mut">Nenhum fechamento salvo neste período.</p>';
 }
@@ -838,7 +855,7 @@ function renderDia() {
   renderMsg(); renderEnt();
 }
 // Lista de entregas do dia (vem das vendas marcadas como entrega)
-const PAGN = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', ifood: 'iFood' };
+const PAGN = { pix: 'Pix', debito: 'Débito', credito: 'Crédito', cartao: 'Cartão', dinheiro: 'Dinheiro', ifood: 'iFood' };
 function bairroDe(v) {
   if (v.bairro) return String(v.bairro);
   const tx = (Array.isArray(v.itens) ? v.itens : []).map(i => String(i.nome || '')).find(n => /taxa de entrega/i.test(n));
@@ -1113,7 +1130,7 @@ sub('cardapio', a => { menu = a.sort((x, y) => Object.keys(CATS).indexOf(x.cat) 
 db.doc('cfg/equipe').onSnapshot(s => { const p = s.exists ? s.data().pessoas : null; equipe = Array.isArray(p) ? p.filter(x => x && x.nome && +x.diaria > 0).map(x => ({ nome: String(x.nome), diaria: +x.diaria })) : []; renderEq(); }, () => {});
 sub('fechamentos', a => { fechs = a; fLoad(); });
 if (DONO) sub('custos', a => { custos = Object.fromEntries(a.map(x => [x.id, x])); renderMenu(); });
-db.doc('cfg/geral').onSnapshot(s => { geral = s.exists ? Object.assign({}, s.data()) : {}; geralOk = true; sincBairros(); renderFEnt();
+db.doc('cfg/geral').onSnapshot(s => { geral = s.exists ? Object.assign({}, s.data()) : {}; geralOk = true; sincBairros(); renderFEnt(); txLoad(); fCalc(); render();
   if (s.exists) { const v = +s.data().meta, t = +s.data().troco; if (v > 0 && v < 100) meta = v; if (t > 0 && t !== trocoPad) { trocoPad = t; fLoad(); } }
   if (document.activeElement !== $('#meta')) $('#meta').value = meta; render(); }, () => {});
 sub('vendas', a => { vendas = a; vendasOk = true; renderEnt(); renderFEnt(); sincMoto(); }); sub('despesas', a => { desp = a; });
