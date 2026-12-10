@@ -302,25 +302,43 @@ $('#fAdd').onclick = async () => { const v = +$('#fVal').value; if (!(v > 0)) { 
 
 // ---------- entender o texto ----------
 const NUM = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, vinte: 20, trinta: 30 };
+// Acha o item do cardápio no trecho: primeiro pelo nome inteiro; depois pelas palavras ("coca 600" = "Coca-Cola 600ml", "fritas media" = "Fritas média")
+const tokI = s => nm(s).replace(/(\d+)\s*(?:ml|l)\b/g, '$1').split(' ').filter(w => w && w !== 'x' && w !== 'de').map(w => /^\d/.test(w) ? w : w.replace(/s$/, ''));
+function acharItem(p) {
+  const L = menu.filter(x => x.nome).sort((x, y) => nm(y.nome).length - nm(x.nome).length), k = ' ' + nm(p) + ' ';
+  const it = L.find(x => k.includes(' ' + nm(x.nome) + ' ')); if (it) return it;
+  const pt = tokI(p), numP = pt.filter(w => /^\d/.test(w));
+  const c = L.map(x => { const t = tokI(x.nome), numM = t.filter(w => /^\d/.test(w)), ok = t.filter(w => pt.includes(w)).length;
+    return { x, t, ok, numOk: numP.every(w => numM.includes(w)) && numM.every(w => numP.includes(w)) }; })
+    .filter(o => o.numOk && o.ok && o.t.some(w => !/^\d/.test(w) && w.length >= 3 && pt.includes(w)) && o.ok >= Math.ceil(o.t.length / 2))
+    .sort((a, b) => b.ok / b.t.length - a.ok / a.t.length || b.ok - a.ok);
+  return c.length ? c[0].x : null;
+}
 function local(t) {
   const out = { vendas: [], despesas: [] };
   const NW = '\\d+(?:[.,]\\d+)?|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|vinte|trinta';
+  // quantidade = número pequeno ANTES do item; "sprite 600", "coca 2 litros" = tamanho, não quantidade
+  const NQ = '\\d{1,2}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|vinte|trinta';
   const DESP = /paguei|gastei|despesa|funcionari|aluguel|mercado|luz|agua|gas\b|comprei/;
-  // separa por vírgula, ponto final, quebra de linha e " e "; dentro de cada trecho de venda, separa antes de cada número
   const partes = [];
   const nmL = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/(^|[^\d])\.|\.(?!\d)/g, '$1 ').replace(/[^a-z0-9. ]/g, ' ').replace(/\s+/g, ' ').trim();
-  String(t).toLowerCase().replace(/(\d),(\d)/g, '$1.$2').split(/[,;\n]|\.(?!\d)/).forEach(c => nmL(c).split(new RegExp(' e (?=' + NW + ')')).forEach(c2 => {
-    if (DESP.test(c2)) partes.push(c2); else c2.split(new RegExp('\\s(?=(?:' + NW + ')\\b)')).forEach(c3 => partes.push(c3));
-  }));
-  partes.forEach(p => { p = p.trim(); if (!p) return;
-    const m = p.match(/(\d+(?:[.,]\d+)?|\b(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|vinte|trinta)\b)/); if (!m) return;
-    const n = parseFloat(String(m[1]).replace(',', '.')) || NUM[m[1]] || 0;
+  // observação entre parênteses ("um deles sem ervilha") não vira item; "+" separa itens; "xis" = x
+  String(t).toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/\+/g, ',').replace(/\bxis\b/g, 'x').replace(/(\d),(\d)/g, '$1.$2')
+    .split(/[,;\n]|\.(?!\d)/).forEach(c => nmL(c).split(new RegExp(' e (?=' + NW + ')')).forEach(c2 => {
+      if (DESP.test(c2)) partes.push(c2); else c2.split(new RegExp('\\s(?=(?:' + NQ + ')\\b(?!\\s*(?:ml|l|litros?)\\b))')).forEach(c3 => partes.push(c3));
+    }));
+  partes.forEach(p => { p = p.trim().replace(/^(?:vendi|vendemos|saiu|sairam|foi|foram|mais)\s+/, '').trim(); if (!p) return;
     if (/motoboy|entregador/.test(p)) return;
-    if (DESP.test(p)) {
+    if (DESP.test(p)) { const m = p.match(new RegExp('(' + NW + ')')); if (!m) return; const n = parseFloat(String(m[1]).replace(',', '.')) || NUM[m[1]] || 0;
       const tipo = /funcionari|salario|diaria/.test(p) ? 'funcionario' : /aluguel/.test(p) ? 'aluguel' : /luz|agua|gas|internet/.test(p) ? 'contas' : /mercado|insumo|pao|carne|queijo/.test(p) ? 'insumos' : 'outros';
       out.despesas.push({ tipo, descricao: p, valor: n }); return; }
-    const it = menu.filter(x => x.nome).sort((x, y) => nm(y.nome).length - nm(x.nome).length).find(x => p.includes(nm(x.nome)));
-    out.vendas.push(it ? { id: it.id, nome: it.nome, qtd: n } : { nome: p.replace(m[1], '').replace(/^(vendi|vendemos|saiu|sairam)\s*/, '').trim(), qtd: n, categoria: 'outro' }); });
+    const q = p.match(new RegExp('^(' + NQ + ')\\b\\s*(?!(?:ml|l|litros?)\\b)')); let n = 1, nome = p;
+    if (q) { n = parseFloat(q[1]) || NUM[q[1]] || 1; nome = p.slice(q[0].length).trim(); }
+    if (!nome || /^(?:reais?|real|conto|pila|de|vez|vezes)$/.test(nome)) return;
+    const it = acharItem(nome);
+    // trecho sem quantidade só vale se for item do cardápio (senão "no dinheiro", "hoje" viravam itens)
+    if (it) out.vendas.push({ id: it.id, nome: it.nome, qtd: n });
+    else if (q && /[a-z]{3}/.test(nome)) out.vendas.push({ nome, qtd: n, categoria: 'outro' }); });
   return out;
 }
 // Modo simples com vários pedidos: separa onde a pessoa disse "outro pedido", "pedido 2", "segundo pedido"…
@@ -337,7 +355,8 @@ function localPedidos(t) {
     const b = blk.texto;
     // bairro, forma de pagamento e "troco pra 50" saem do texto antes de procurar os itens
     let base = String(b).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const retira = /\b(?:retira\w*|balcao|vem buscar|vai buscar|busca aqui|buscar aqui|comer aqui|consumo no local|mesa \d+)\b/.test(nm(base));
+    const retira = /\b(?:retira\w*|balcao|vem buscar|vai buscar|veio buscar|veio pegar|vem pegar|vai pegar|busca aqui|buscar aqui|comer aqui|consumo no local|mesa \d+)\b/.test(nm(base));
+    const qm = nm(base).match(/^(?:o |a )?([a-z]{3,})\s+(?:veio|vem|vai)\s+(?:buscar|pegar)\b/); if (qm && !blk.rot) blk.rot = qm[1][0].toUpperCase() + qm[1].slice(1);
     const achou = retira ? null : bairroNoTexto(nm(base));
     let bai = achou ? achou.b.nome : null;
     const re = seg => new RegExp('(?:(?:entrega|entregar|leva|levar|manda|mandar)\\s+)?(?:(?:no|na|pro|pra|para|em|ao|la\\s+no|la\\s+na)\\s+)?(?:bairro\\s+)?' + seg.split(' ').map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\W+'));
@@ -346,7 +365,7 @@ function localPedidos(t) {
       const m = nm(base).match(/\b(?:(?:entrega|entregar|leva|levar|manda|mandar)\s+(?:(?:no|na|pro|pra|para|em|ao|la no|la na)\s+)?(?:bairro\s+)?|bairro\s+)([a-z]+(?:\s+(?!(?:e|com|de|troco|pagar|paga|vai|em|dinheiro|pix|cartao|\d+)\b)[a-z]+)?)/);
       if (m && !/^(?:de|do|da|hoje|agora|amanha)$/.test(m[1])) { bai = m[1].replace(/\b\w/g, c => c.toUpperCase()); base = base.replace(re(m[1]), ' '); }
     }
-    const pc = base.match(/(?:troco\s*(?:pra|para|de)|pag(?:a|ar|ou)\s*com|vai\s*(?:dar|pagar)\s*(?:com)?|nota\s*de)\s*(?:r\$\s*)?(\d+(?:[.,]\d+)?)/);
+    const pc = base.match(/(?:troco\s*(?:pra|para|de)|pag(?:a|ar|ou|aram)\s*(?:com)?|deu|vai\s*(?:dar|pagar)\s*(?:com)?|nota\s*de)\s*(?:r\$\s*)?(\d+(?:[.,]\d+)?)(?:\s*(?:reais|real|conto|pila))?/);
     if (pc) base = base.replace(pc[0], ' ');
     const pg = /\bpix\b/.test(base) ? 'pix' : /debito/.test(base) ? 'debito' : /credito/.test(base) ? 'credito' : /cartao/.test(base) ? 'cartao' : /dinheiro|troco/.test(base) || pc ? 'dinheiro' : null;
     const r = local(base);
@@ -366,6 +385,8 @@ Cardápio (id | nome | tipo | preço):
 ${menu.map(m => `${m.id} | ${m.nome} | ${m.cat} | ${m.preco}`).join('\n') || '(vazio)'}
 Hoje é ${hoje()}.
 Extraia as vendas e as despesas. Converta números por extenso. Associe cada item vendido ao item do cardápio mais parecido (ex.: "xis bacon" = "X-Bacon", "coca" = refrigerante lata); se não existir no cardápio, use id null, invente um nome curto e diga a categoria (dog, lanche, combo, porcao, bebida, doce ou outro), preço null se não foi dito. Valor de venda informado explicitamente (ex.: "fiz 300 de lanche") vira um item com qtd 1 e preco igual ao valor.
+QUANTIDADES: o número ANTES do item é a quantidade. "2 x salada", "2x salada", "2 xis salada" = 2 unidades do lanche X-Salada (o "x"/"xis" antes do nome é o tipo de lanche, nunca multiplicação). Item sem número = quantidade 1. Número DEPOIS do nome de bebida ou porção é o tamanho, não a quantidade ("sprite 600" = 1 Sprite 600 ml; "coca 2 litros" = 1 Coca 2 L; "fritas media" = 1 fritas média). "+" separa itens. Texto entre parênteses ou frases como "um deles sem ervilha", "sem cebola", "bem passado" são observações: NÃO viram item e NÃO mudam a quantidade.
+"Fulano veio buscar", "vai buscar" = retirada (bairro null) e rotulo "Fulano". "pagou 50", "deu 50", "pagou com 50" em dinheiro = pagaCom 50.
 Despesas: categorias já usadas: ${catList().join(', ')}. Use a que servir; se nenhuma servir, crie uma categoria nova, curta e clara (ex.: "Embalagens", "Gás", "Manutenção"). O campo tipo é o NOME da categoria. Valores do motoboy NÃO entram aqui (são controlados numa aba própria): ignore-os.
 ${equipe.length ? 'Equipe paga por dia (se disser que a pessoa trabalhou, lance uma despesa tipo "Funcionário", descricao "Diária – Nome", valor da diária, a menos que diga outro valor): ' + equipe.map(p => p.nome + ' R$ ' + p.diaria).join('; ') + '.\n' : ''}Se a pessoa disse um dia ("ontem", "sábado"), devolva a data em AAAA-MM-DD, senão null.
 PEDIDOS: se a pessoa falou de pedidos, clientes, mesas ou entregas separados (ex.: "primeiro pedido… outro pedido…", "a mesa 2 pediu…", "pro João…"), devolva cada um como um item de "pedidos", na ordem em que foram ditos, com "rotulo" curto se ela deu um nome (ex.: "Mesa 2", "João", "iFood"), senão rotulo null. Se for uma lista única (o total do dia, um papel com tracinhos), devolva UM pedido só. Nunca junte nem some itens de pedidos diferentes. Inclua TODOS os itens citados, mesmo os que não estão no cardápio.
@@ -436,11 +457,32 @@ async function processar(t, img) {
     : 'Demonstração: aqui a leitura é a simples, sem IA. Confira item por item.';
   if (!pedidos.length && !ds2.length) { pend = null; renderPrev(); msg('Não encontrei itens. Tente: "vendi 10 x-burguer e 5 refrigerante lata".'); return; }
   pend = { data: dd, texto: t, pedidos, despesas: ds2, aviso, editando: null };
+  // Tudo certo (itens do cardápio com preço, sem repetição, bairro da tabela)? Salva sozinho e deixa desfazer.
+  const porque = autoOn() ? naoSeguro(pend, viaIA) : null;
+  if (autoOn() && !porque) { await salvar(null, true); return; }
+  pend.motivo = porque || '';
   msg(''); renderPrev();
   // Mostra a conferência na tela (no celular ela ficava escondida mais abaixo)
   $('#prev').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+// ---------- salvar sozinho ----------
+const autoOn = () => $('#auto').checked;
+$('#auto').checked = localStorage.getItem('bc-auto') !== '0';
+$('#auto').addEventListener('change', () => localStorage.setItem('bc-auto', $('#auto').checked ? '1' : '0'));
+// Devolve o motivo para NÃO salvar sozinho (ou '' se está tudo certo)
+function naoSeguro(p, viaIA) {
+  if (p.editando) return 'é uma correção';
+  if (S && !viaIA) return 'a leitura inteligente não respondeu';
+  for (let pi = 0; pi < p.pedidos.length; pi++) { const ped = p.pedidos[pi];
+    for (const i of ped.itens) { if (i.novo) return `"${i.nome}" não está no cardápio`; if (!(+i.preco > 0)) return `"${i.nome}" está sem preço`; if (!(+i.qtd > 0) || +i.qtd > 30) return `a quantidade de "${i.nome}" ficou estranha`; }
+    if (repetidoDe(ped, pi)) return 'parece pedido repetido';
+    if (ped.ent && (!bairrosEnt().some(b => b.nome === ped.ent.bairro) || !(+ped.ent.taxa > 0))) return 'o bairro não está na tabela';
+    const tr = trocoDe(ped); if (tr != null && tr < 0) return 'o valor pago é menor que o total'; }
+  for (const d of p.despesas) { if (!(+d.valor > 0)) return 'despesa sem valor'; if (!catList().some(c => nm(c) === nm(d.tipo))) return 'despesa com categoria nova'; }
+  return '';
+}
+let ultimo = null; // o que acabou de ser salvo, para o Desfazer
 // ---------- entrega, pagamento e troco de cada pedido ----------
 const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', cartao: 'Cartão', ifood: 'iFood' };
 const ehTaxa = n => /taxa\s*(?:de\s*)?entrega|^entrega$|^taxa$/.test(nm(n));
@@ -520,6 +562,7 @@ function renderPrev() {
   const temNovo = pend.pedidos.some(p => p.itens.some(i => i.novo && i.nome));
   P.innerHTML = `<datalist id="dlMenu">${menu.map(m => `<option value="${esc(m.nome)}">`).join('')}</datalist>
   ${ed ? '<p class="edt">Corrigindo um lançamento. Mude o que precisar e toque em <b>Salvar correção</b>.</p>' : '<h3 class="pvt">Confira antes de salvar</h3>'}
+  ${pend.motivo ? `<p class="avs">Não salvei sozinho porque ${esc(pend.motivo)}. Confira e toque em Salvar.</p>` : ''}
   ${pend.aviso ? `<p class="avs">${esc(pend.aviso)}</p>` : ''}
   ${pend.texto && !ed ? `<div class="ouv"><small>O que você mandou (escrito ou falado):</small>${esc(pend.texto)}</div>` : ''}
   <label class="pdt">Data do lançamento <input type="date" data-pdata value="${esc(pend.data)}"></label>
@@ -564,7 +607,10 @@ $('#prev').addEventListener('change', e => { const t = e.target; if (!pend) retu
   if (t.dataset.pp !== undefined) P('pp').pagaCom = Math.max(0, +t.value || 0);
   renderPrev(); });
 $('#prev').addEventListener('click', async e => { const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.fechaok !== undefined) { $('#prev').innerHTML = ''; return; }
+  if (t.dataset.fechaok !== undefined) { $('#prev').innerHTML = ''; ultimo = null; return; }
+  if (t.dataset.desfaz !== undefined && ultimo) { const u = ultimo; ultimo = null; t.disabled = true;
+    try { for (const k of u.ids) await db.doc(k).delete(); } catch (er) { msg('Não consegui desfazer tudo: apague na lista de lançamentos.'); return; }
+    pend = Object.assign(u.pend, { motivo: '' }); renderPrev(); msg('Desfeito: nada ficou salvo. Corrija e toque em Salvar.'); return; }
   if (!pend) return;
   if (t.dataset.rm) { const [pi, n] = t.dataset.rm.split('.').map(Number); pend.pedidos[pi].itens.splice(n, 1); renderPrev(); }
   else if (t.dataset.rmp !== undefined) { pend.pedidos.splice(+t.dataset.rmp, 1);
@@ -577,37 +623,41 @@ $('#prev').addEventListener('click', async e => { const t = e.target.closest('bu
   else if (t.id === 'desc') { const ed = pend.editando; pend = null; renderPrev(); msg(ed ? 'Correção cancelada. Nada mudou.' : ''); }
   else if (t.id === 'salvar') salvar(t); });
 
-async function salvar(btn) {
-  const ed = pend.editando;
+async function salvar(btn, auto) {
+  const ed = pend.editando, copia = JSON.parse(JSON.stringify(pend)), ids = [];
   const peds = pend.pedidos.map(p => Object.assign({}, p, { itens: p.itens.filter(i => i.qtd > 0 && String(i.nome).trim()) })).filter(p => p.itens.length);
   const ds = pend.despesas.filter(d => d.valor > 0);
   if (!peds.length && !ds.length) { msg(ed ? 'Ficou vazio. Para tirar esse lançamento, use o botão Apagar na lista.' : 'Não tem nada para salvar.'); return; }
-  btn.disabled = true; msg('Salvando…');
+  if (btn) btn.disabled = true; msg('Salvando…');
   const ts = ed && ed.ts ? +ed.ts : Date.now();
   try {
     for (const p of peds) { const total = tP(p), tr = trocoDe(p);
       // a taxa vira uma linha "Taxa de entrega (Bairro)": é assim que a aba Motoboy reconhece o bairro da entrega
       const itens = p.itens.map(i => ({ nome: i.nome, cat: i.cat, qtd: i.qtd, preco: i.preco }))
         .concat(p.ent && +p.ent.taxa > 0 ? [{ nome: `Taxa de entrega (${p.ent.bairro})`, cat: 'outro', qtd: 1, preco: +p.ent.taxa }] : []);
-      await db.collection('vendas').add(Object.assign({ data: pend.data, texto: String(pend.texto || '').slice(0, 2000), ts, itens, total },
+      const r1 = await db.collection('vendas').add(Object.assign({ data: pend.data, texto: String(pend.texto || '').slice(0, 2000), ts, itens, total },
         p.rot ? { rot: p.rot, mesa: p.rot } : {}, p.ent ? { tipo: 'entrega', bairro: p.ent.bairro, moto: p.moto } : {}, p.end ? { endereco: p.end } : {},
-        p.pg ? { pagamento: { [p.pg]: total } } : {}, tr != null ? { pagaCom: p.pagaCom, troco: tr } : {})); }
-    for (const d of ds) await db.collection('despesas').add({ data: pend.data, tipo: d.tipo, descricao: d.descricao, valor: d.valor, ts });
+        p.pg ? { pagamento: { [p.pg]: total } } : {}, tr != null ? { pagaCom: p.pagaCom, troco: tr } : {})); if (r1 && r1.id) ids.push('vendas/' + r1.id); }
+    for (const d of ds) { const r2 = await db.collection('despesas').add({ data: pend.data, tipo: d.tipo, descricao: d.descricao, valor: d.valor, ts }); if (r2 && r2.id) ids.push('despesas/' + r2.id); }
     const novos = new Map(); peds.forEach(p => p.itens.forEach(i => { if (i.novo && i.preco > 0 && !/^pedido\b/i.test(String(i.nome).trim()) && !menu.some(m => nm(m.nome) === nm(i.nome))) novos.set(nm(i.nome), i); }));
     for (const i of novos.values()) await db.collection('cardapio').add({ nome: i.nome, cat: i.cat, preco: i.preco });
-  } catch (e) { btn.disabled = false; msg('Não salvou. Verifique a internet e tente de novo.'); return; }
+  } catch (e) { if (btn) btn.disabled = false; if (auto) { renderPrev(); } msg('Não salvou. Verifique a internet e tente de novo.'); return; }
+  ultimo = ed ? null : { ids, pend: copia };
   // Correção: o novo já está salvo; agora tira o antigo
   let aviso = '';
   if (ed) { try { await db.doc(ed.k + '/' + ed.id).delete(); } catch (e) { aviso = ' Mas não consegui tirar o lançamento antigo: apague ele na lista.'; } }
   pend = null; renderPrev(); $('#txt').value = ''; $('#thumb').hidden = true;
-  msg((ed ? 'Correção salva! ✔' : peds.length > 1 ? peds.length + ' pedidos salvos! ✔' : 'Salvo! ✔') + aviso + (!DONO && ds.length ? ' As despesas ficam visíveis só para o dono.' : ''));
+  msg((ed ? 'Correção salva! ✔' : (auto ? 'Salvo sozinho! ✔ ' : '') + (peds.length > 1 ? peds.length + ' pedidos salvos! ✔' : auto ? '' : 'Salvo! ✔')) + aviso + (!DONO && ds.length ? ' As despesas ficam visíveis só para o dono.' : ''));
   // Depois de salvar: troco de cada pedido e o botão para mandar as entregas ao motoboy
   const util = peds.filter(p => p.ent || trocoDe(p) != null);
-  if (util.length) $('#prev').innerHTML = `<div class="okbox">${util.map((p, i) => { const tr = trocoDe(p), nome = p.rot || (p.ent ? p.ent.bairro : 'Pedido ' + (i + 1));
+  const resumo = auto ? peds.map(p => `<p style="margin:0 0 6px"><b>${esc(p.rot || (p.ent ? p.ent.bairro : 'Balcão'))}</b> · ${esc(p.itens.map(i => i.qtd + ' ' + i.nome).join(', '))} · <b>${brl(tP(p))}</b>${p.pg ? ' · ' + esc(FORMAS[p.pg]) : ''}</p>`).join('') : '';
+  const desf = ultimo ? '<button class="gho mini" data-desfaz style="margin:8px 8px 0 0">Desfazer</button>' : '';
+  if (!util.length && (auto || ultimo)) $('#prev').innerHTML = `<div class="okbox">${resumo}${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
+  if (util.length) $('#prev').innerHTML = `<div class="okbox">${resumo}${util.map((p, i) => { const tr = trocoDe(p), nome = p.rot || (p.ent ? p.ent.bairro : 'Pedido ' + (i + 1));
     return `<div class="okp"><span><b>${esc(nome)}</b> · ${brl(tP(p))}${tr != null ? `<small>${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta ' + brl(-tr)} (paga com ${brl(p.pagaCom)})</small>` : ''}</span>
       ${p.ent ? `<a class="zap" href="${zapMoto(msgMoto(p), p.moto)}" target="_blank" rel="noopener">Mandar pro ${motoboys().length > 1 ? esc(motoDe(p.moto).nome) : 'motoboy'}</a>` : ''}</div>`; }).join('')}
     ${util.some(p => p.ent && !zapNum(motoDe(p.moto).zap)) ? `<p class="mut" style="margin:6px 0 0">${DONO ? 'Dica: coloque o WhatsApp de cada motoboy em ⚙ Configurações para ir direto para ele.' : 'O WhatsApp vai perguntar para quem mandar.'}</p>` : ''}
-    <button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
+    ${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
 }
 // Corrigir um lançamento da lista: abre de novo na conferência
 $('#hist').addEventListener('click', e => { const b = e.target.closest('[data-ed]'); if (!b) return;
