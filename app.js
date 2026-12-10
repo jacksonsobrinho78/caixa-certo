@@ -348,7 +348,7 @@ async function pedirJSON(prompt, op) {
 async function ia(t, img) {
   if (!S) return null; ultErr = null;
   const obs = t ? '\nObservação dele: """' + t + '"""' : '';
-  const fonte = img ? 'O dono mandou uma IMAGEM. Pode ser (a) foto de um papel escrito à mão com as anotações do dia (marcações tipo tracinhos/pauzinhos contam 1 cada; leia com cuidado números e nomes abreviados) ou (b) print, comanda impressa ou relatório de um sistema de pedidos (TalkyFood, iFood, WhatsApp...). No caso (b), CADA pedido do documento vira um item de "pedidos" (rotulo = nome do cliente ou número do pedido), com os itens e quantidades; "Retirada", "Balcão", "Buscar", "Consumo no local" ou "Mesa" = bairro null; "Entrega"/"Delivery" ou pedido com endereço = entrega, com o bairro do endereço; pedidos do iFood têm pagamento "ifood". Ignore pedidos cancelados.' + obs : 'O dono falou, escreveu ou colou o texto de um sistema de pedidos (pode ter erros de transcrição):\n"""' + t + '"""';
+  const fonte = img ? 'O dono mandou uma IMAGEM. Pode ser (a) foto de um papel escrito à mão com as anotações do dia (marcações tipo tracinhos/pauzinhos contam 1 cada; leia com cuidado números e nomes abreviados) ou (b) print, comanda impressa ou relatório de um sistema de pedidos (TalkyFood, iFood, WhatsApp...). No caso (b), CADA pedido do documento vira um item de "pedidos" (rotulo = nome do cliente ou número do pedido), com os itens e quantidades; "Retirada", "Balcão", "Buscar", "Consumo no local" ou "Mesa" = bairro null; "Entrega"/"Delivery" ou pedido com endereço = entrega, com o bairro do endereço; pedidos do iFood têm pagamento "ifood". Ignore pedidos cancelados. Se o documento NÃO mostrar os itens de um pedido (só o cliente e o valor), devolva nesse pedido UM item com id null, nome "Pedido " + o número ou o cliente (ex.: "Pedido #1234"), categoria "outro", qtd 1 e preco = valor dos produtos (o total do pedido MENOS a taxa de entrega, se ela aparecer separada). Nunca deixe um pedido sem itens.' + obs : 'O dono falou, escreveu ou colou o texto de um sistema de pedidos (pode ter erros de transcrição):\n"""' + t + '"""';
   const prompt = `Você organiza o caixa de uma lanchonete brasileira. ${fonte}
 Cardápio (id | nome | tipo | preço):
 ${menu.map(m => `${m.id} | ${m.nome} | ${m.cat} | ${m.preco}`).join('\n') || '(vazio)'}
@@ -581,7 +581,7 @@ async function salvar(btn) {
         p.rot ? { rot: p.rot, mesa: p.rot } : {}, p.ent ? { tipo: 'entrega', bairro: p.ent.bairro, moto: p.moto } : {}, p.end ? { endereco: p.end } : {},
         p.pg ? { pagamento: { [p.pg]: total } } : {}, tr != null ? { pagaCom: p.pagaCom, troco: tr } : {})); }
     for (const d of ds) await db.collection('despesas').add({ data: pend.data, tipo: d.tipo, descricao: d.descricao, valor: d.valor, ts });
-    const novos = new Map(); peds.forEach(p => p.itens.forEach(i => { if (i.novo && i.preco > 0 && !menu.some(m => nm(m.nome) === nm(i.nome))) novos.set(nm(i.nome), i); }));
+    const novos = new Map(); peds.forEach(p => p.itens.forEach(i => { if (i.novo && i.preco > 0 && !/^pedido\b/i.test(String(i.nome).trim()) && !menu.some(m => nm(m.nome) === nm(i.nome))) novos.set(nm(i.nome), i); }));
     for (const i of novos.values()) await db.collection('cardapio').add({ nome: i.nome, cat: i.cat, preco: i.preco });
   } catch (e) { btn.disabled = false; msg('Não salvou. Verifique a internet e tente de novo.'); return; }
   // Correção: o novo já está salvo; agora tira o antigo
