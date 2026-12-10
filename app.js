@@ -264,20 +264,29 @@ function render() {
 }
 
 function renderMenu() {
-  if ($('#menu').contains(document.activeElement)) return;
+  if ($('#menu').contains(document.activeElement) || $('#menu').querySelector('tr.sujo')) return;
   $('#menu').innerHTML = menu.length ? menu.map(m => `<tr data-id="${esc(m.id)}"><td><input data-f="nome" value="${esc(m.nome)}" aria-label="Nome"></td>
     <td><select data-f="cat" aria-label="Tipo">${Object.entries(CATS).map(([k, v]) => `<option value="${k}"${m.cat === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td>
     <td><span class="ml">Preço</span><input data-f="preco" type="number" step="0.01" inputmode="decimal" value="${esc(m.preco)}" style="width:90px" aria-label="Preço"></td>
     <td><span class="ml">Custo</span><input data-f="custo" type="number" step="0.01" inputmode="decimal" value="${cst(m) || ''}" placeholder="0,00" style="width:90px" aria-label="Custo"></td>
     <td><button class="del" data-del="cardapio/${esc(m.id)}" aria-label="Apagar item">×</button></td></tr>`).join('') : '<tr><td colspan="5" class="mut">Cardápio vazio — adicione seus itens' + (S ? ' ou leia de uma foto do cardápio' : '') + '.</td></tr>';
 }
-$('#menu').addEventListener('change', async e => { const tr = e.target.closest('tr'); if (!tr || !tr.dataset.id) return; const id = tr.dataset.id;
-  const o = { nome: tr.querySelector('[data-f=nome]').value.trim(), cat: tr.querySelector('[data-f=cat]').value, preco: +tr.querySelector('[data-f=preco]').value || 0 }, c = +tr.querySelector('[data-f=custo]').value || 0;
-  // o custo fica numa coleção separada, que o funcionário não consegue ler
-  try { await db.doc('cardapio/' + id).set(o); if (c !== cst({ id })) await db.doc('custos/' + id).set({ custo: c }); } catch (err) { msg('Não salvou o item. Verifique a internet.'); } });
+// Cardápio: mudar um item marca a linha; só grava no botão "Salvar cardápio"
+const mnSujo = () => { const n = $('#menu').querySelectorAll('tr.sujo').length; $('#mnSal').hidden = !n; $('#mnDesf').hidden = !n; $('#mnSal').textContent = 'Salvar cardápio' + (n > 1 ? ' (' + n + ' itens)' : ''); };
+$('#menu').addEventListener('input', e => { const tr = e.target.closest('tr'); if (!tr || !tr.dataset.id) return; tr.classList.add('sujo'); $('#mnMsg').textContent = ''; mnSujo(); });
+$('#menu').addEventListener('change', e => { const tr = e.target.closest('tr'); if (!tr || !tr.dataset.id) return; tr.classList.add('sujo'); mnSujo(); });
+$('#mnSal').onclick = async () => { const trs = [...$('#menu').querySelectorAll('tr.sujo')]; $('#mnSal').disabled = true; $('#mnMsg').textContent = 'Salvando…'; let erro = 0;
+  for (const tr of trs) { const id = tr.dataset.id;
+    const o = { nome: tr.querySelector('[data-f=nome]').value.trim(), cat: tr.querySelector('[data-f=cat]').value, preco: +tr.querySelector('[data-f=preco]').value || 0 }, c = +tr.querySelector('[data-f=custo]').value || 0;
+    // o custo fica numa coleção separada, que o funcionário não consegue ler
+    try { await db.doc('cardapio/' + id).set(o); if (c !== cst({ id })) await db.doc('custos/' + id).set({ custo: c }); tr.classList.remove('sujo'); } catch (err) { erro++; } }
+  $('#mnSal').disabled = false; $('#mnMsg').textContent = erro ? 'Não salvou ' + erro + ' item(ns). Verifique a internet e toque em Salvar de novo.' : 'Cardápio salvo ✔'; mnSujo(); if (!erro) { document.activeElement && document.activeElement.blur(); renderMenu(); } };
+$('#mnDesf').onclick = () => { $('#menu').querySelectorAll('tr.sujo').forEach(tr => tr.classList.remove('sujo')); document.activeElement && document.activeElement.blur(); renderMenu(); mnSujo(); $('#mnMsg').textContent = 'Mudanças desfeitas'; };
 $('#meta').value = meta;
-$('#meta').addEventListener('change', async e => { const v = Math.min(95, Math.max(1, +e.target.value || 65)); meta = v; e.target.value = v; render();
-  try { await salvaGeral({ meta: v, troco: trocoPad }); } catch (err) {} });
+$('#meta').addEventListener('input', () => { $('#metaSal').hidden = (+$('#meta').value === meta); $('#metaMsg').textContent = ''; });
+$('#metaSal').onclick = async () => { const v = Math.min(95, Math.max(1, +$('#meta').value || 65)); $('#meta').value = v; $('#metaSal').disabled = true;
+  try { await salvaGeral({ meta: v, troco: trocoPad }); meta = v; render(); $('#metaSal').hidden = true; $('#metaMsg').textContent = 'Salvo ✔'; } catch (err) { $('#metaMsg').textContent = 'Não salvou. Verifique a internet.'; }
+  $('#metaSal').disabled = false; };
 $('#addM').onclick = async () => { try { await db.collection('cardapio').add({ nome: 'Novo item', cat: 'lanche', preco: 0 }); } catch (e) { msg('Não consegui adicionar.'); } };
 
 document.addEventListener('click', async e => { const b = e.target.closest('[data-del]'); if (!b) return;
@@ -634,7 +643,7 @@ const salvaEq = () => db.doc('cfg/equipe').set({ pessoas: equipe });
 $('#eqAdd').onclick = async () => { const n = $('#eqN').value.trim(), d = +$('#eqD').value; if (!n || !(d > 0)) { $('#eqMsg').textContent = 'Preencha nome e diária.'; return; }
   equipe = [...equipe, { nome: n, diaria: d }]; try { await salvaEq(); $('#eqN').value = ''; $('#eqD').value = ''; $('#eqMsg').textContent = ''; } catch (e) { $('#eqMsg').textContent = 'Não salvou.'; } };
 $('#eqL').addEventListener('click', async e => { const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.eqx !== undefined) { equipe = equipe.filter((_, i) => i !== +b.dataset.eqx); try { await salvaEq(); } catch (er) {} }
+  if (b.dataset.eqx !== undefined) { if (!confirm('Tirar ' + (equipe[+b.dataset.eqx] || {}).nome + ' da lista de diárias?')) return; equipe = equipe.filter((_, i) => i !== +b.dataset.eqx); try { await salvaEq(); } catch (er) {} }
   else if (b.dataset.eqd !== undefined) { const p = equipe[+b.dataset.eqd], d = $('#dt').value || hoje();
     try { await db.collection('despesas').add({ data: d, tipo: fixCat('funcionario'), descricao: 'Diária – ' + p.nome, valor: p.diaria, ts: Date.now() }); $('#eqMsg').textContent = `Diária de ${p.nome} lançada em ${br(d)}.`; }
     catch (er) { $('#eqMsg').textContent = 'Não salvou.'; } } });
@@ -775,12 +784,13 @@ const cCre = f => +f.credito || 0;
 const TXK = { debito: 'Débito', credito: 'Crédito', pix: 'Pix', ifood: 'iFood' };
 const txs = () => (geral && typeof geral.taxas === 'object' && geral.taxas) || {};
 const taxaDe = f => { const t = txs(); return (cDeb(f) * (+t.debito || 0) + cCre(f) * (+t.credito || 0) + (+f.pix || 0) * (+t.pix || 0) + (+f.ifood || 0) * (+t.ifood || 0)) / 100; };
-function txLoad() { document.querySelectorAll('[data-tx]').forEach(i => { if (document.activeElement !== i) { const v = +txs()[i.dataset.tx]; i.value = v ? v : ''; } });
+function txLoad() { if (!$('#txSal').hidden) return; document.querySelectorAll('[data-tx]').forEach(i => { if (document.activeElement !== i) { const v = +txs()[i.dataset.tx]; i.value = v ? v : ''; } });
 }
-$('#txBox').addEventListener('change', async e => { const i = e.target.closest('[data-tx]'); if (!i || !DONO) return;
+$('#txBox').addEventListener('input', e => { if (e.target.closest('[data-tx]')) { $('#txSal').hidden = false; $('#txMsg').textContent = 'Não salvo ainda'; } });
+$('#txSal').addEventListener('click', async () => { if (!DONO) return;
   const t = Object.assign({}, txs()); document.querySelectorAll('[data-tx]').forEach(x => { t[x.dataset.tx] = Math.max(0, Math.min(50, +String(x.value).replace(',', '.') || 0)); });
   $('#txMsg').textContent = 'Salvando…';
-  try { await salvaGeral({ taxas: t }); geral.taxas = t; $('#txMsg').textContent = 'Taxas salvas ✔'; txLoad(); fCalc(); render(); }
+  try { await salvaGeral({ taxas: t }); geral.taxas = t; $('#txMsg').textContent = 'Taxas salvas ✔'; $('#txSal').hidden = true; txLoad(); fCalc(); render(); }
   catch (err) { $('#txMsg').textContent = 'Não salvou. Verifique a internet.'; } });
 const fDin = v => (+v.contado || 0) - (+v.troco || 0) + (+v.saidas || 0);
 function fCalc() {
@@ -831,7 +841,7 @@ function fPie(a, b) {
 const mdt = $('#mdt'); mdt.value = hoje(); $('#pDt').value = hoje();
 const rep = b => !b ? 0 : (b.repasse !== undefined && b.repasse !== null && b.repasse !== '') ? (+b.repasse || 0) : (+b.taxa || 0);
 const dw = s => new Date(s + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
-function carregaDia() {
+function carregaDia() { if ($('#mSalv')) { $('#mSalv').hidden = true; $('#mDesf').hidden = true; }
   const d = mdt.value, f = mdias.find(x => x.data === d), ent = {};
   if (f) (Array.isArray(f.entregas) ? f.entregas : []).forEach(e => { ent[String(e.b)] = { q: +e.q || 0, t: +e.t || 0 }; });
   dia = f ? { diaria: +f.diaria || 0, ifood: +f.ifood || 0, obs: String(f.obs || ''), ent, auto: f.auto === true } : { diaria: +motoDe(mSel).diaria || 0, ifood: 0, obs: '', ent, auto: true };
@@ -921,11 +931,14 @@ function renderMsg() {
   L.push('Acumulado a receber: ' + brl(sl));
   const t = L.join('\n'); $('#mMsg').textContent = t; $('#mWa').href = 'https://wa.me/' + zapNum(mm.zap) + '?text=' + encodeURIComponent(t);
 }
-function agenda() { mDirty = true; $('#mst').textContent = 'Salvando…'; clearTimeout(mTm); mTm = setTimeout(salvaDia, 700); renderDia(); }
+// Toda mudança no dia do motoboy espera o botão "Salvar dia" (o dono pediu confirmação em toda edição)
+function agenda() { mDirty = true; $('#mst').textContent = 'Não salvo ainda'; $('#mSalv').hidden = false; $('#mDesf').hidden = false; renderDia(); }
+const trocaDia = () => { if (!mDirty) return true; if (confirm('Você mexeu no dia do motoboy e não salvou. Salvar agora?')) salvaDia(); else mDirty = false; return true; };
 function salvaDia() {
   const d = mdt.value, o = docDia();
-  const m = mSel; mQ = mQ.then(() => db.doc('motodias/' + mId(d, m)).set(o)).then(() => { mDirty = false; $('#mst').textContent = 'Salvo ✔'; })
-    .catch(() => { mDirty = false; $('#mst').textContent = 'Não salvou. Verifique a internet.'; });
+  const m = mSel; $('#mst').textContent = 'Salvando…'; $('#mSalv').disabled = true;
+  mQ = mQ.then(() => db.doc('motodias/' + mId(d, m)).set(o)).then(() => { mDirty = false; $('#mst').textContent = 'Salvo ✔'; $('#mSalv').hidden = true; $('#mDesf').hidden = true; })
+    .catch(() => { $('#mst').textContent = 'Não salvou. Verifique a internet e toque em Salvar de novo.'; }).then(() => { $('#mSalv').disabled = false; });
 }
 $('#mBai').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b || !dia) return; const n = b.dataset.b;
   const c = mcfg.bairros.find(x => x.nome === n), cur = dia.ent[n] || { q: 0, t: rep(c) }; dia.auto = false;
@@ -933,7 +946,10 @@ $('#mBai').addEventListener('click', e => { const b = e.target.closest('[data-st
 $('#mDia').addEventListener('input', e => { dia.diaria = +e.target.value || 0; agenda(); });
 $('#mIf').addEventListener('input', e => { dia.ifood = +e.target.value || 0; agenda(); });
 $('#mObs').addEventListener('input', e => { dia.obs = e.target.value; agenda(); });
-mdt.addEventListener('change', () => { if (mDirty) { clearTimeout(mTm); salvaDia(); } carregaDia(); });
+mdt.addEventListener('change', () => { trocaDia(); carregaDia(); });
+$('#mSalv').onclick = () => salvaDia();
+$('#mDesf').onclick = () => { mDirty = false; $('#mSalv').hidden = true; $('#mDesf').hidden = true; carregaDia(); $('#mst').textContent = 'Mudanças desfeitas'; };
+window.addEventListener('beforeunload', e => { if (mDirty || document.querySelector('#menu tr.sujo')) { e.preventDefault(); e.returnValue = ''; } });
 $('#mCop').onclick = () => { navigator.clipboard.writeText($('#mMsg').textContent).then(() => { $('#mCop').textContent = 'Copiado ✔'; setTimeout(() => { $('#mCop').textContent = 'Copiar'; }, 2000); }, () => { $('#mCop').textContent = 'Segure no texto para copiar'; }); };
 function renderAcerto() {
   const sl = saldo(); $('#mSal').textContent = brl(sl);
@@ -991,7 +1007,7 @@ $('#fEntM').addEventListener('change', renderFEnt);
 function filtraMoto() { mdias = mdiasAll.filter(x => motoV(x) === mSel); mpags = mpagsAll.filter(x => motoV(x) === mSel); }
 function renderMSel() { const l = motoboys(), v = localStorage.getItem('bc-moto-aba'); if (!l.some(m => m.id === mSel)) mSel = l.some(m => m.id === v) ? v : l[0].id;
   $('#mSelL').hidden = l.length < 2; $('#mSel').innerHTML = l.map(m => `<option value="${esc(m.id)}"${m.id === mSel ? ' selected' : ''}>${esc(m.nome)}</option>`).join(''); }
-$('#mSel').addEventListener('change', e => { if (mDirty) { clearTimeout(mTm); salvaDia(); } mSel = e.target.value; localStorage.setItem('bc-moto-aba', mSel); filtraMoto(); carregaDia(); renderAcerto(); });
+$('#mSel').addEventListener('change', e => { trocaDia(); mSel = e.target.value; localStorage.setItem('bc-moto-aba', mSel); filtraMoto(); carregaDia(); renderAcerto(); });
 let cMot = [];
 function renderMot() { if ($('#cMot').contains(document.activeElement)) return; cMot = motoboys().map(m => ({ id: m.id, nome: String(m.nome), zap: String(m.zap || ''), diaria: +m.diaria || 0 })); drawMot(); }
 function drawMot() { $('#cMot').innerHTML = cMot.map((m, i) => `<div class="mot"><label>Nome<input data-mo="${i}" data-f="nome" value="${esc(m.nome)}" placeholder="Ex.: João"></label><button class="x" data-mx="${i}" style="align-self:end" aria-label="Tirar ${esc(m.nome || 'motoboy')}">×</button>

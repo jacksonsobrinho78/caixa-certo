@@ -27,6 +27,7 @@ input,select,textarea{font-size:16px;min-height:44px;border:1px solid var(--line
 body:not(.func) .so-func{display:none!important}
 .fmoto:not(:empty){margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}.fmoto h3{margin:0 0 4px;font-size:16px}.fmoto table{margin:4px 0 0}.fmoto td{padding:3px 0}
 .cfidx{margin:8px 0 0;padding-left:20px;line-height:1.7}.cfsec{margin:0 0 -4px;color:var(--brn,inherit)}
+.salvabar:has(button:not([hidden])){margin-top:10px}#menu tr.sujo td:first-child input{border-color:var(--mus,#e0a800);box-shadow:0 0 0 2px rgba(224,168,0,.25)}
 .mgr{margin:12px 0 0;font-size:15px;display:flex;justify-content:space-between;gap:8px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
@@ -313,6 +314,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
       <p class="mut" style="margin-top:0">É daqui que sai o preço de cada item na soma. Ajuste à vontade.</p>
       <div class="scroll"><table><thead><tr><th>Item</th><th>Tipo</th><th>Preço</th><th>Custo</th><th></th></tr></thead><tbody id="menu"></tbody></table></div>
       <p class="mut">Custo = quanto você gasta para fazer 1 unidade (pão, carne, queijo, embalagem…).</p>
+      <div class="row salvabar"><button class="pri" id="mnSal" hidden>Salvar cardápio</button><button class="gho" id="mnDesf" hidden>Desfazer</button><span class="mut" id="mnMsg" role="status"></span></div>
       <div class="row"><button class="sec" id="addM" style="flex:0 0 auto">+ Novo item</button>
         <label id="mFotoL" class="camb peq" hidden>Ler cardápio de uma foto<input type="file" id="mFoto" accept="image/*"></label></div>
       <p class="mut" id="mFotoMsg" role="status"></p></div>
@@ -322,6 +324,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 <section class="band" style="padding-top:0"><div class="wrap">
   <div class="card mg so-dono"><h2>Margem e preço sugerido</h2>
     <div class="row" style="margin-bottom:10px"><label style="flex:0 1 240px">Margem que você quer (%)<input id="meta" type="number" min="1" max="95" step="1" inputmode="numeric"></label>
+      <button class="pri" id="metaSal" hidden style="flex:0 0 auto;align-self:flex-end">Salvar</button><span class="mut" id="metaMsg" role="status" style="align-self:flex-end"></span>
       <p class="mut" id="mgRes" style="flex:1 1 260px;margin:0"></p></div>
     <div class="scroll"><table><thead><tr><th>Item</th><th class="num">Preço</th><th class="num">Custo</th><th class="num">Margem</th><th class="num">Sugerido</th><th class="num">Vendidos</th><th class="num">Lucro bruto</th></tr></thead><tbody id="mgT"></tbody></table></div>
     <p class="mut">Sugerido = custo ÷ (1 − margem desejada), arredondado para cima em R$ 0,50. Considere também o preço da concorrência antes de mudar.</p>
@@ -335,6 +338,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     <h2>Dia do motoboy</h2>
     <label id="mSelL" hidden style="display:block;margin-bottom:10px">Motoboy<select id="mSel"></select></label>
     <div class="row"><input type="date" id="mdt" aria-label="Dia"><span class="mut" id="mst" role="status" style="flex:0 1 auto"></span></div>
+    <div class="row salvabar"><button class="pri" id="mSalv" hidden>Salvar dia</button><button class="gho" id="mDesf" hidden>Desfazer</button></div>
     <div style="display:grid;gap:10px;margin-top:12px">
       <textarea id="mTxt" style="min-height:84px" placeholder="Escreva ou fale o dia: Centro 5, Bairro Norte 3, fora 2, iFood 64"></textarea>
       <div id="mPart" class="mut"></div>
@@ -348,6 +352,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     <p class="mut" id="mAuto" style="margin:4px 0 0;font-weight:600"></p>
     <div id="mBai"></div>
     <label style="display:block;margin-top:10px">Observação<input id="mObs" placeholder="Ex.: saiu mais cedo"></label>
+    <p class="mut" style="margin:6px 0 0;font-size:13px">Mudou alguma coisa? Toque em <b>Salvar dia</b> (o botão aparece lá em cima).</p>
     <table style="margin-top:14px"><tbody>
       <tr><td>Diária + avulsas<small class="mut" id="mDet" style="display:block"></small></td><td class="num"><b id="mFix">R$ 0,00</b></td></tr>
       <tr><td>iFood</td><td class="num"><b id="mIfT">R$ 0,00</b></td></tr>
@@ -414,7 +419,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
       <label>Crédito %<input id="txCr" data-tx="credito" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 4,99"></label>
       <label>Pix %<input id="txPx" data-tx="pix" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
       <label>iFood %<input id="txIf" data-tx="ifood" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 12"></label></div>
-    <div class="mut" id="txMsg" role="status" style="min-height:1.3em"></div></div>
+    <div class="row salvabar"><button class="pri" id="txSal" hidden>Salvar taxas</button><span class="mut" id="txMsg" role="status"></span></div></div>
 </div></section>
 <section class="band" style="padding-top:0" id="cfEq"><div class="wrap"><h2 class="cfsec">Equipe e acesso</h2></div><div class="wrap g2">
   <div class="card hl conv"><h2>Dar acesso a alguém</h2>
