@@ -314,13 +314,15 @@ $('#fAdd').onclick = async () => { const v = +$('#fVal').value; if (!(v > 0)) { 
 const NUM = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, vinte: 20, trinta: 30 };
 // Acha o item do cardápio no trecho: primeiro pelo nome inteiro; depois pelas palavras ("coca 600" = "Coca-Cola 600ml", "fritas media" = "Fritas média")
 const tokI = s => nm(s).replace(/(\d+)\s*(?:ml|l)\b/g, '$1').split(' ').filter(w => w && w !== 'x' && w !== 'de').map(w => /^\d/.test(w) ? w : w.replace(/s$/, ''));
+// sabores/recheios: nunca troca um pelo outro ("dog duplo com cheddar" não vira "Dog Duplo com Queijo")
+const SAB = new Set('queijo cheddar catupiry bacon frango calabresa egg ovo coracao costela picanha file salsicha duplo triplo simple completo calabres mussarela presunto milho dog cachorro frita porcao batata pastel'.split(' '));
 function acharItem(p) {
   const L = menu.filter(x => x.nome).sort((x, y) => nm(y.nome).length - nm(x.nome).length), k = ' ' + nm(p) + ' ';
   const it = L.find(x => k.includes(' ' + nm(x.nome) + ' ')); if (it) return it;
   const pt = tokI(p), numP = pt.filter(w => /^\d/.test(w));
   const c = L.map(x => { const t = tokI(x.nome), numM = t.filter(w => /^\d/.test(w)), ok = t.filter(w => pt.includes(w)).length;
-    return { x, t, ok, numOk: numP.every(w => numM.includes(w)) && numM.every(w => numP.includes(w)) }; })
-    .filter(o => o.numOk && o.ok && o.t.some(w => !/^\d/.test(w) && w.length >= 3 && pt.includes(w)) && o.ok >= Math.ceil(o.t.length / 2))
+    return { x, t, ok, numOk: numP.every(w => numM.includes(w)) && numM.every(w => numP.includes(w)), sabOk: t.every(w => !SAB.has(w) || pt.includes(w)) && pt.every(w => !SAB.has(w) || t.includes(w)) }; })
+    .filter(o => o.numOk && o.sabOk && o.ok && o.t.some(w => !/^\d/.test(w) && w.length >= 3 && pt.includes(w)) && o.ok >= Math.ceil(o.t.length / 2))
     .sort((a, b) => b.ok / b.t.length - a.ok / a.t.length || b.ok - a.ok);
   return c.length ? c[0].x : null;
 }
@@ -395,7 +397,7 @@ async function ia(t, img) {
 Cardápio (id | nome | tipo | preço):
 ${menu.map(m => `${m.id} | ${m.nome} | ${m.cat} | ${m.preco}`).join('\n') || '(vazio)'}
 Hoje é ${hoje()}.
-Extraia as vendas e as despesas. Converta números por extenso. Associe cada item vendido ao item do cardápio mais parecido (ex.: "xis bacon" = "X-Bacon", "coca" = refrigerante lata); se não existir no cardápio, use id null, invente um nome curto e diga a categoria (dog, lanche, combo, porcao, bebida, doce ou outro), preço null se não foi dito. Valor de venda informado explicitamente (ex.: "fiz 300 de lanche") vira um item com qtd 1 e preco igual ao valor.
+Extraia as vendas e as despesas. Converta números por extenso. Associe cada item vendido ao item do cardápio que é O MESMO produto, só escrito de outro jeito (ex.: "xis bacon" = "X-Bacon", "coca" = refrigerante lata, "dog duplo" = "Dog Duplo Prensado"). NUNCA troque sabor, recheio ou tamanho para achar um item: cheddar NÃO é queijo, catupiry NÃO é cheddar, frango NÃO é bacon, duplo NÃO é triplo, egg só se estiver escrito. Ex.: escrito "dog duplo com cheddar" e o cardápio só tem "Dog Duplo com Queijo" = NÃO é o mesmo. Se o produto exato não existir no cardápio, use id null, escreva o nome como está no papel/texto (curto, com a primeira letra maiúscula, ex.: "Dog Duplo com Cheddar"), diga a categoria (dog, lanche, combo, porcao, bebida, doce ou outro) e preço null se não foi dito. Na dúvida, prefira id null: o dono confere e põe o preço uma vez. Valor de venda informado explicitamente (ex.: "fiz 300 de lanche") vira um item com qtd 1 e preco igual ao valor.
 QUANTIDADES: o número ANTES do item é a quantidade. "2 x salada", "2x salada", "2 xis salada" = 2 unidades do lanche X-Salada (o "x"/"xis" antes do nome é o tipo de lanche, nunca multiplicação). Item sem número = quantidade 1. Número DEPOIS do nome de bebida ou porção é o tamanho, não a quantidade ("sprite 600" = 1 Sprite 600 ml; "coca 2 litros" = 1 Coca 2 L; "fritas media" = 1 fritas média). "+" separa itens. Texto entre parênteses ou frases como "um deles sem ervilha", "sem cebola", "bem passado" são observações: NÃO viram item e NÃO mudam a quantidade.
 "Fulano veio buscar", "vai buscar" = retirada (bairro null) e rotulo "Fulano". "pagou 50", "deu 50", "pagou com 50" em dinheiro = pagaCom 50.
 Despesas: categorias já usadas: ${catList().join(', ')}. Use a que servir; se nenhuma servir, crie uma categoria nova, curta e clara (ex.: "Embalagens", "Gás", "Manutenção"). O campo tipo é o NOME da categoria. Valores do motoboy NÃO entram aqui (são controlados numa aba própria): ignore-os.
