@@ -252,11 +252,12 @@ function render() {
       <td class="num">${v.q || ''}</td><td class="num">${l == null ? '—' : brl(l)}</td></tr>`; }).join('');
   $('#mgRes').textContent = (comC.length ? `Lucro bruto dos produtos no período: ${brl(lb)}${rc ? ' (margem média ' + Math.round(lb / rc * 100) + '%)' : ''}. ` : '') +
     (menu.length - comC.length ? `${menu.length - comC.length} item(ns) ainda sem custo — preencha no cardápio.` : '');
-  const H = [...V.map(v => ({ k: 'vendas', id: v.id, data: v.data, ts: +v.ts || 0, t: (v.rot ? 'Pedido ' + v.rot : 'Vendas') + ': ' + (v.itens || []).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), val: sumV(v) })),
+  const rep2 = new Set(V.filter(v => sigV(v) && V.some(w => w.id !== v.id && w.data === v.data && sigV(w) === sigV(v) && (+w.ts || 0) <= (+v.ts || 0) && (+v.ts || 0) - (+w.ts || 0) < 20 * 60000 && !(w.ts === v.ts && w.id > v.id))).map(v => v.id));
+  const H = [...V.map(v => ({ k: 'vendas', id: v.id, rep: rep2.has(v.id), data: v.data, ts: +v.ts || 0, t: (v.rot ? 'Pedido ' + v.rot : 'Vendas') + ': ' + (v.itens || []).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), val: sumV(v) })),
     ...D.map(x => ({ k: 'despesas', id: x.id, data: x.data, ts: +x.ts || 0, t: fixCat(x.tipo) + (x.descricao ? ' – ' + x.descricao : ''), val: -(+x.valor || 0) })),
     ...M.map(x => ({ k: 'motodias', id: x.id, data: x.data, ts: +x.ts || 0, t: 'Motoboy do dia (diária, iFood e entregas)', val: -mTot(x) }))]
     .filter(h => DONO || h.k === 'vendas').sort((x, y) => String(y.data).localeCompare(String(x.data)) || y.ts - x.ts).slice(0, 60);
-  $('#hist').innerHTML = H.length ? H.map(h => `<li><span>${esc(h.t)}<small>${br(h.data)}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`).join('') : '<li class="mut">Nada lançado ainda neste período.</li>';
+  $('#hist').innerHTML = H.length ? H.map(h => `<li><span>${esc(h.t)}${h.rep ? '<span class="bx">repetido?</span>' : ''}<small>${br(h.data)}${h.rep ? ' · igual a outro lançado pouco antes: confira e apague se for repetido' : ''}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`).join('') : '<li class="mut">Nada lançado ainda neste período.</li>';
 }
 
 function renderMenu() {
@@ -459,6 +460,20 @@ function blocoPed(p, pi) {
     ${tr != null ? `<p class="troco${tr < 0 ? ' neg' : ''}">${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta <b>' + brl(-tr) + '</b>: o valor dado é menor que o total'}</p>` : ''}
   </div>`;
 }
+// ---------- pedido repetido ----------
+// Mesmo cliente + mesmos itens (com a taxa) = parece repetido. Só avisa: pode ser outro pedido igual.
+const hhmm = ts => ts ? new Date(+ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+const sigItens = its => (its || []).filter(i => +i.qtd > 0 && String(i.nome || '').trim()).map(i => nm(i.nome) + 'x' + (+i.qtd)).sort().join(',');
+const sigV = v => sigItens(v.itens) ? nm(v.mesa || v.rot || '') + '|' + sigItens(v.itens) : '';
+const sigP = p => { const it = sigItens(p.itens.concat(p.ent && +p.ent.taxa > 0 ? [{ nome: `Taxa de entrega (${p.ent.bairro})`, qtd: 1 }] : []));
+  return it && sigItens(p.itens) ? nm(p.rot) + '|' + it : ''; };
+function repetidoDe(p, pi) {
+  const sg = sigP(p); if (!sg) return '';
+  const ed = pend.editando, v = vendas.find(v => v.data === pend.data && !(ed && v.id === ed.id) && Date.now() - (+v.ts || 0) < 40 * 60000 && sigV(v) === sg);
+  if (v) return 'Parece repetido: igual ao pedido lançado às ' + hhmm(v.ts) + (v.mesa ? ' (' + v.mesa + ')' : '') + '.';
+  const j = pend.pedidos.findIndex(q => sigP(q) === sg);
+  return j > -1 && j < pi ? 'Parece repetido: igual ao pedido ' + (j + 1) + ' desta conferência.' : '';
+}
 const itemVazio = () => ({ nome: '', cat: 'outro', qtd: 1, preco: 0, novo: true });
 function renderPrev() {
   const P = $('#prev'); if (!pend) { P.innerHTML = ''; return; }
@@ -470,7 +485,8 @@ function renderPrev() {
   ${pend.aviso ? `<p class="avs">${esc(pend.aviso)}</p>` : ''}
   ${pend.texto && !ed ? `<div class="ouv"><small>O que você mandou (escrito ou falado):</small>${esc(pend.texto)}</div>` : ''}
   <label class="pdt">Data do lançamento <input type="date" data-pdata value="${esc(pend.data)}"></label>
-  ${pend.pedidos.map((p, pi) => `<div class="ped">
+  ${pend.pedidos.map((p, pi) => { const rp = repetidoDe(p, pi); return `<div class="ped">
+    ${rp ? `<p class="avs">${esc(rp)} Se for outro pedido igual, pode salvar. <button class="gho mini" data-rmp="${pi}">Tirar este</button></p>` : ''}
     ${varios ? `<div class="pedh"><b>Pedido ${pi + 1}${p.rot ? ' · ' + esc(p.rot) : ''}</b><span>${brl(tP(p))}</span><button class="x" data-rmp="${pi}" aria-label="Tirar o pedido ${pi + 1}">×</button></div>` : ''}
     ${p.itens.map((i, n) => `<div class="it">
       <div class="inw"><input data-p="${pi}" data-i="${n}" data-f="nome" list="dlMenu" value="${esc(i.nome)}" placeholder="Nome do item" aria-label="Item">${i.novo && i.nome ? '<span class="novo">novo</span>' : ''}</div>
@@ -480,7 +496,7 @@ function renderPrev() {
       <button class="x" data-rm="${pi}.${n}" aria-label="Tirar ${esc(i.nome || 'item')}">×</button></div>`).join('')}
     ${p.ent ? `<div class="itx"><span>Taxa de entrega (${esc(p.ent.bairro)})</span><b>${brl(+p.ent.taxa || 0)}</b></div>` : ''}
     <button class="gho mini" data-addi="${pi}" style="margin-top:8px">+ Adicionar item</button>
-    ${blocoPed(p, pi)}</div>`).join('')}
+    ${blocoPed(p, pi)}</div>`; }).join('')}
   ${!ed && pend.pedidos.length ? '<button class="gho mini" data-addp style="margin:4px 0 8px">+ Outro pedido</button>' : ''}
   ${pend.despesas.length ? `<table style="margin-top:8px"><thead><tr><th>Despesa</th><th class="num">Valor</th><th></th></tr></thead><tbody>
   ${pend.despesas.map((d, n) => `<tr><td><input data-dt="${n}" list="dlTipos" value="${esc(d.tipo)}" aria-label="Categoria"><small class="mut" style="display:block">${esc(d.descricao)}${catList().some(c => nm(c) === nm(d.tipo)) ? '' : ' · <b>categoria nova</b>'}</small></td><td><input class="p" type="number" step="0.01" inputmode="decimal" data-d="${n}" value="${d.valor}" aria-label="Valor"></td><td><button class="x" data-rmd="${n}" aria-label="Tirar despesa">×</button></td></tr>`).join('')}
@@ -513,7 +529,8 @@ $('#prev').addEventListener('click', async e => { const t = e.target.closest('bu
   if (t.dataset.fechaok !== undefined) { $('#prev').innerHTML = ''; return; }
   if (!pend) return;
   if (t.dataset.rm) { const [pi, n] = t.dataset.rm.split('.').map(Number); pend.pedidos[pi].itens.splice(n, 1); renderPrev(); }
-  else if (t.dataset.rmp !== undefined) { pend.pedidos.splice(+t.dataset.rmp, 1); renderPrev(); }
+  else if (t.dataset.rmp !== undefined) { pend.pedidos.splice(+t.dataset.rmp, 1);
+    if (!pend.pedidos.length && !pend.despesas.length) { pend = null; msg('Pedido repetido tirado. Nada foi salvo.'); } renderPrev(); }
   else if (t.dataset.rmd !== undefined) { pend.despesas.splice(+t.dataset.rmd, 1); renderPrev(); }
   else if (t.dataset.addi !== undefined) { const pi = +t.dataset.addi; pend.pedidos[pi].itens.push(itemVazio()); renderPrev();
     $(`#prev [data-p="${pi}"][data-i="${pend.pedidos[pi].itens.length - 1}"][data-f="nome"]`).focus(); }
