@@ -712,13 +712,13 @@ $('#dt').addEventListener('change', () => { dtMexido = true; });
 function abRender() {
   const a = caixaAberto(), fh = fechs.find(x => x.id === hoje()), fo = fechs.find(x => x.id === ontem());
   let info = '', novo = false;
-  if (a) info = `<b>Caixa aberto</b> ${a.id === hoje() ? 'hoje' : 'ontem'} às ${hora(a.abertura.ts)}${a.abertura.por ? ' por ' + esc(a.abertura.por) : ''} · troco ${brl(a.abertura.troco)}`;
+  if (a) info = `<b>Caixa aberto</b> ${a.id === hoje() ? 'hoje' : 'ontem'} às ${hora(a.abertura.ts)}${a.abertura.por ? ' por ' + esc(a.abertura.por) : ''} · troco ${brl(a.abertura.troco)}${a.abertura.corrigidoTs ? ` <small class="mut">(corrigido${a.abertura.corrigidoPor ? ' por ' + esc(a.abertura.corrigidoPor) : ''}; era ${brl(a.abertura.original)})</small>` : ''}`;
   else if (fechado(fh)) info = `<b>Caixa de hoje fechado</b>${fh.fechadoTs ? ' às ' + hora(fh.fechadoTs) : ''} ✔`;
   else if (fechado(fo) && fo.fechadoTs && Date.now() - fo.fechadoTs < 8 * 36e5) { info = `<b>Caixa de ontem fechado</b> às ${hora(fo.fechadoTs)} ✔`; novo = true; }
   const form = !!abModo || !info;
   $('#ab').hidden = false; $('#abFora').hidden = !form; $('#abDentro').hidden = form; $('#ab').classList.toggle('on', !form);
-  $('#abInfo').innerHTML = info; $('#abCor').hidden = !(a && DONO); $('#abNovo').hidden = !novo;
-  $('#abNao').hidden = !abModo;
+  $('#abInfo').innerHTML = info; $('#abCor').hidden = !a; $('#abNovo').hidden = !novo;
+  $('#abNao').hidden = !abModo; $('#abDelL').hidden = !(abModo === 'cor' && a && DONO);
   $('#abTit').textContent = abModo === 'cor' ? 'Corrigir o troco da abertura' : 'Abrir o caixa';
   $('#abTx').textContent = abModo === 'cor' ? 'Quanto tinha de troco na gaveta quando o caixa abriu?' : 'O caixa de hoje ainda não foi aberto. Conte o troco que está na gaveta antes de começar a vender.';
   $('#abBt').textContent = abModo === 'cor' ? 'Salvar troco' : 'Abrir caixa';
@@ -732,12 +732,25 @@ const abModoSet = m => { abModo = m; $('#abTr').value = ''; abGLimpa(); $('#abMs
 $('#abCor').onclick = () => abModoSet('cor');
 $('#abNovo').onclick = () => abModoSet('novo');
 $('#abNao').onclick = () => abModoSet(null);
+// Dono: apagar a abertura (abriu no dia errado ou sem querer). O que já foi lançado no fechamento continua.
+$('#abDel').onclick = async () => {
+  const a = caixaAberto(); if (!a || !DONO) return;
+  if (!confirm('Apagar a abertura do caixa de ' + br(a.id) + '? As vendas lançadas não são apagadas.')) return;
+  const doc = Object.assign({}, a); delete doc.id; delete doc.abertura; delete doc.troco;
+  $('#abDel').disabled = true;
+  try {
+    if (Object.keys(doc).filter(k => k !== 'data').length) await db.doc('fechamentos/' + a.id).set(doc);
+    else await db.doc('fechamentos/' + a.id).delete();
+    abModo = null; $('#abTr').value = ''; abGLimpa(); $('#abMsg').textContent = ''; fDtMexido = false; dtMexido = false; fLoad(true);
+  } catch (e) { $('#abMsg').textContent = 'Não consegui apagar. Verifique a internet.'; }
+  $('#abDel').disabled = false;
+};
 $('#abBt').onclick = async () => {
   const t = $('#abTr').value.trim(), v = +t;
   if (t === '' || !(v >= 0)) { $('#abMsg').textContent = 'Digite quanto tem de troco na gaveta (pode ser 0).'; return $('#abTr').focus(); }
   const a = caixaAberto(), cor = abModo === 'cor' && a, d = cor ? a.id : hoje();
   if (!cor && fechado(fechs.find(x => x.id === d))) { $('#abMsg').textContent = 'O caixa de hoje já foi fechado.'; return; }
-  const ab = cor ? Object.assign({}, a.abertura, { troco: v, corrigidoTs: Date.now(), corrigidoPor: QUEM }) : { troco: v, ts: Date.now(), por: QUEM };
+  const ab = cor ? Object.assign({}, a.abertura, { troco: v, corrigidoTs: Date.now(), corrigidoPor: QUEM, original: a.abertura.original !== undefined ? a.abertura.original : a.abertura.troco }) : { troco: v, ts: Date.now(), por: QUEM };
   const doc = Object.assign({}, fechs.find(x => x.id === d) || {}, { data: d, abertura: ab, troco: v }); delete doc.id;
   $('#abBt').disabled = true; $('#abMsg').textContent = 'Salvando…';
   try {
@@ -770,8 +783,9 @@ function fLoad(force) {
   if (!force && $('.fc').contains(document.activeElement)) return;
   const f = fechs.find(x => x.id === $('#fDt').value), ab = f && f.abertura; fGLimpa();
   $('#fTr').value = f && f.troco !== undefined ? (+f.troco || 0) : (trocoPad || '');
-  $('#fTr').readOnly = !!ab; // com abertura registrada, o troco vem dela (o dono corrige lá em cima)
-  $('#fAb').textContent = ab ? `Aberto às ${hora(ab.ts)}${ab.por ? ' por ' + ab.por : ''} com ${brl(ab.troco)} de troco.` : 'Sem abertura registrada neste dia: digite o fundo de troco.';
+  // Com abertura registrada, o troco vem dela. O dono pode corrigir aqui mesmo (inclusive em dia já fechado).
+  $('#fTr').readOnly = !!ab && !DONO;
+  $('#fAb').textContent = ab ? `Aberto às ${hora(ab.ts)}${ab.por ? ' por ' + ab.por : ''} com ${brl(ab.troco)} de troco.${ab.corrigidoTs ? ' (corrigido; era ' + brl(ab.original) + ')' : ''}${DONO && fechado(f) ? ' Se estiver errado, corrija o fundo de troco e salve de novo.' : ''}` : 'Sem abertura registrada neste dia: digite o fundo de troco.';
   [['fDi', 'contado'], ['fSa', 'saidas'], ['fPx', 'pix'], ['fCa', 'cartao'], ['fIf', 'ifood']].forEach(([i, k]) => { $('#' + i).value = f && +f[k] ? +f[k] : ''; });
   $('#fMsg').textContent = fechado(f) ? 'Fechamento já salvo para este dia' + (f.fechadoPor ? ' (' + f.fechadoPor + ')' : '') : ''; fCalc();
 }
@@ -780,6 +794,8 @@ $('#fDt').addEventListener('change', () => { fDtMexido = true; fLoad(true); });
 $('#fSal').onclick = async () => {
   const d = $('#fDt').value || hoje(), v = fVals(), agora = Date.now(); $('#fSal').disabled = true; fDtMexido = true;
   const doc = Object.assign({}, fechs.find(x => x.id === d) || {}, { data: d, ts: agora, fechadoTs: agora, fechadoPor: QUEM }, v); delete doc.id;
+  // Fundo de troco corrigido no fechamento: a abertura acompanha
+  if (doc.abertura && +doc.abertura.troco !== v.troco) doc.abertura = Object.assign({}, doc.abertura, { troco: v.troco, corrigidoTs: agora, corrigidoPor: QUEM, original: doc.abertura.original !== undefined ? doc.abertura.original : doc.abertura.troco });
   try { await db.doc('fechamentos/' + d).set(doc); $('#fMsg').textContent = 'Salvo ✔ — separe ' + brl(v.troco) + ' de troco para amanhã.';
     if (v.troco > 0 && v.troco !== trocoPad) { trocoPad = v.troco; await salvaGeral({ meta, troco: trocoPad }); } }
   catch (e) { $('#fMsg').textContent = 'Não salvou. Verifique a internet.'; }
