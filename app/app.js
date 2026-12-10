@@ -173,7 +173,7 @@ const bairrosEnt = () => (DONO && mcfgOk ? mcfg.bairros : (Array.isArray(geral.b
 // Lojas antigas tinham um motoboy só: ele é o "m1", e lançamentos sem motoboy ficam com ele (ou com o primeiro da lista).
 const motoboys = () => { let l = DONO && mcfgOk ? mcfg.motoboys : geral.motoboys;
   l = (Array.isArray(l) ? l : []).filter(m => m && m.id && String(m.nome || '').trim());
-  return l.length ? l : [{ id: 'm1', nome: 'Motoboy', zap: String(geral.zapMoto || ''), diaria: +mcfg.diaria || 0 }]; };
+  return l.length ? l : [{ id: 'm1', nome: 'Motoboy', zap: String(geral.zapMoto || ''), diaria: DONO ? +mcfg.diaria || 0 : +geral.diaria || 0 }]; };
 const motoDe = id => { const l = motoboys(); return l.find(m => m.id === id) || l[0]; };
 const motoV = x => motoDe(x.moto || 'm1').id;
 const mId = (d, m) => m === 'm1' ? d : d + '_' + m;
@@ -181,10 +181,12 @@ const padraoMoto = () => { const v = localStorage.getItem('bc-moto'); return mot
 const zapNum = z => { let n = String(z || '').replace(/\D/g, ''); if (n && n.length <= 11) n = '55' + n; return n; };
 function sincBairros() {
   if (!DONO || !geralOk || !mcfgOk) return;
-  const b = mcfg.bairros.filter(x => x && x.nome).map(x => ({ nome: String(x.nome), taxa: +x.taxa || 0 }));
-  const mg = Array.isArray(mcfg.motoboys) ? motoboys().map(m => ({ id: m.id, nome: String(m.nome), zap: String(m.zap || '') })) : null;
+  // Repasse e diária vão junto: o funcionário vê o acerto do motoboy do dia no fechamento do caixa (só leitura)
+  const b = mcfg.bairros.filter(x => x && x.nome).map(x => ({ nome: String(x.nome), taxa: +x.taxa || 0, repasse: rep(x) }));
+  const mg = Array.isArray(mcfg.motoboys) ? motoboys().map(m => ({ id: m.id, nome: String(m.nome), zap: String(m.zap || ''), diaria: +m.diaria || 0 })) : null;
   const p = {}; if (JSON.stringify(b) !== JSON.stringify(geral.bairros || [])) p.bairros = b;
   if (mg && JSON.stringify(mg) !== JSON.stringify(geral.motoboys || [])) { p.motoboys = mg; p.zapMoto = mg[0].zap; }
+  if (!mg && (+mcfg.diaria || 0) !== +geral.diaria) p.diaria = +mcfg.diaria || 0;
   if (Object.keys(p).length) salvaGeral(p).catch(() => {});
 }
 const eTot = x => (Array.isArray(x.entregas) ? x.entregas : []).reduce((s, e) => s + (+e.q || 0) * (+e.t || 0), 0);
@@ -779,7 +781,7 @@ function fCalc() {
   else { st.textContent = 'Faltou ' + brl(-df) + ' — confira troco, saídas ou vendas lançadas'; st.className = 'fst fa'; }
 }
 function fLoad(force) {
-  abRender();
+  abRender(); renderFMoto();
   if (!force && $('.fc').contains(document.activeElement)) return;
   const f = fechs.find(x => x.id === $('#fDt').value), ab = f && f.abertura; fGLimpa();
   $('#fTr').value = f && f.troco !== undefined ? (+f.troco || 0) : (trocoPad || '');
@@ -841,7 +843,7 @@ function bairroDe(v) {
   if (v.bairro) return String(v.bairro);
   const tx = (Array.isArray(v.itens) ? v.itens : []).map(i => String(i.nome || '')).find(n => /taxa de entrega/i.test(n));
   const m = tx && tx.match(/\(([^)]+)\)/); if (m) return m[1].trim();
-  const t = nm(String(v.texto || '')), b = mcfg.bairros.find(x => t.includes(nm(x.nome))); return b ? String(b.nome) : 'Sem bairro';
+  const t = nm(String(v.texto || '')), b = bairrosEnt().find(x => t.includes(nm(x.nome))); return b ? String(b.nome) : 'Sem bairro';
 }
 function renderEnt() {
   const d = mdt.value, lista = vendas.filter(v => v.data === d && (v.tipo === 'entrega' || v.bairro) && motoV(v) === mSel)
@@ -864,7 +866,7 @@ function renderEnt() {
 // Só o dono grava (o funcionário não mexe na aba Motoboy). Dia ajustado à mão (auto=false) não é mexido.
 let vendasOk = false, mdiasOk = false, smTm = null;
 function contaPedidos(d, m) {
-  const cont = {}, fora = mcfg.bairros.find(x => nm(x.nome) === 'fora');
+  const cont = {}, fora = bairrosEnt().find(x => nm(x.nome) === 'fora');
   vendas.filter(v => v.data === d && (v.tipo === 'entrega' || v.bairro) && motoV(v) === m).forEach(v => {
     const dito = bairroDe(v); if (dito === 'Sem bairro') return;
     // "Fora" junta os bairros pagos pelo mesmo repasse do Fora (ex.: Mato Alto, Barbacena) e os que não estão na tabela
@@ -934,8 +936,28 @@ $('#pTudo').onclick = () => { $('#pVal').value = Math.max(0, saldo()).toFixed(2)
 $('#pAdd').onclick = async () => { const v = +$('#pVal').value; if (!(v > 0)) { $('#pVal').focus(); return; }
   try { await db.collection('motopag').add({ data: $('#pDt').value || hoje(), moto: mSel, valor: v, obs: $('#pObs').value.trim(), ts: Date.now() }); $('#pVal').value = ''; $('#pObs').value = ''; }
   catch (e) { $('#mUlt').textContent = 'Não registrou o pagamento. Verifique a internet.'; } };
+// ---------- funcionário: acerto do motoboy no fechamento do caixa (só leitura) ----------
+// Conta pelos pedidos de entrega lançados no dia + diária. Ajustes à mão e iFood ficam na aba Motoboy, do dono.
+function renderFMoto() { if (DONO) return;
+  const d = $('#fDt').value || hoje(), l = motoboys(), temRep = bairrosEnt().some(b => b.repasse !== undefined);
+  const ents = vendas.filter(v => v.data === d && (v.tipo === 'entrega' || v.bairro));
+  const ms = l.filter(m => l.length === 1 || ents.some(v => motoV(v) === m.id));
+  if (!ms.length) { $('#fMoto').innerHTML = ''; return; }
+  if (!temRep) { $('#fMoto').innerHTML = '<h3>Acerto do motoboy</h3><p class="mut" style="margin:0">Aparece aqui depois que o dono abrir o app uma vez.</p>'; return; }
+  $('#fMoto').innerHTML = `<h3>Acerto do motoboy · ${esc(br(d))}</h3>` + ms.map(m => {
+    const c = Object.entries(contaPedidos(d, m.id)).sort((a, b) => a[0].localeCompare(b[0])), dia = +m.diaria || 0;
+    const tot = dia + c.reduce((s, [, x]) => s + x.q * x.t, 0), q = c.reduce((s, [, x]) => s + x.q, 0);
+    return `${l.length > 1 ? `<p style="margin:8px 0 0"><b>${esc(m.nome)}</b></p>` : ''}<table><tbody>
+      ${dia ? `<tr><td>Diária</td><td class="num">${brl(dia)}</td></tr>` : ''}
+      ${c.map(([b, x]) => `<tr><td>${esc(b)}: ${x.q} × ${brl(x.t)}</td><td class="num">${brl(x.q * x.t)}</td></tr>`).join('')}
+      ${!q ? '<tr><td class="mut">Nenhuma entrega lançada</td><td></td></tr>' : ''}
+      <tr><td><b>A pagar${l.length > 1 ? ' ao ' + esc(m.nome) : ''}</b></td><td class="num"><b>${brl(tot)}</b></td></tr></tbody></table>`; }).join('') +
+    '<p class="mut" style="margin:6px 0 0;font-size:13px">Pelos pedidos de entrega lançados no caixa. O dono confere na aba Motoboy.</p>';
+}
+$('#fDt').addEventListener('change', renderFMoto);
+
 // ---------- funcionário: entregas de hoje por motoboy (sem repasse nem pagamentos) ----------
-function renderFEnt() { if (DONO) return;
+function renderFEnt() { if (DONO) return; renderFMoto();
   const l = motoboys(), sel = $('#fEntM'), atual = sel.value, d = hoje();
   $('#fEntML').hidden = l.length < 2;
   sel.innerHTML = '<option value="">Todos</option>' + l.map(m => `<option value="${esc(m.id)}"${m.id === atual ? ' selected' : ''}>${esc(m.nome)}</option>`).join('');

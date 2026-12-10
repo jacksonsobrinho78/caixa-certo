@@ -25,6 +25,7 @@ input,select,textarea{font-size:16px;min-height:44px;border:1px solid var(--line
 .scroll{overflow-x:auto}
 .func .so-dono{display:none!important}
 body:not(.func) .so-func{display:none!important}
+.fmoto:not(:empty){margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}.fmoto h3{margin:0 0 4px;font-size:16px}.fmoto table{margin:4px 0 0}.fmoto td{padding:3px 0}
 .mgr{margin:12px 0 0;font-size:15px;display:flex;justify-content:space-between;gap:8px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
@@ -279,6 +280,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     </details>
     <div class="row" style="margin-top:8px"><label>Pix<input id="fPx" type="number" step="0.01" inputmode="decimal"></label><label>Cartão<input id="fCa" type="number" step="0.01" inputmode="decimal"></label><label>iFood<input id="fIf" type="number" step="0.01" inputmode="decimal"></label></div>
     <table style="margin-top:12px"><tbody id="fRes"></tbody></table>
+    <div id="fMoto" class="so-func fmoto"></div>
     <div id="fSt" class="fst" role="status"></div>
     <div class="row"><button class="pri" id="fSal" style="flex:0 0 auto">Salvar fechamento</button><span class="mut" id="fMsg"></span></div>
   </div>
