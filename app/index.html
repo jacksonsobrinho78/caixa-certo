@@ -278,8 +278,15 @@ th{font-size:13px;color:var(--mut);font-weight:600}
       <div class="row"><button id="fGM" class="micb peq" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9h-2z"/></svg><span>Falar</span></button></div>
       <div id="fGR" aria-live="polite"></div>
     </details>
-    <div class="row" style="margin-top:8px"><label>Pix<input id="fPx" type="number" step="0.01" inputmode="decimal"></label><label>Cartão<input id="fCa" type="number" step="0.01" inputmode="decimal"></label><label>iFood<input id="fIf" type="number" step="0.01" inputmode="decimal"></label></div>
+    <div class="row" style="margin-top:8px"><label>Pix<input id="fPx" type="number" step="0.01" inputmode="decimal"></label><label>Débito<input id="fDb" type="number" step="0.01" inputmode="decimal"></label><label>Crédito<input id="fCr" type="number" step="0.01" inputmode="decimal"></label><label>iFood<input id="fIf" type="number" step="0.01" inputmode="decimal"></label></div>
     <table style="margin-top:12px"><tbody id="fRes"></tbody></table>
+    <details class="gvd so-dono" id="txBox"><summary>Taxas da maquininha e do iFood (%)</summary>
+      <p class="mut" style="margin:4px 0 6px">Quanto cada forma desconta. Entra nas despesas e no lucro.</p>
+      <div class="row"><label>Débito %<input id="txDb" data-tx="debito" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 1,99"></label>
+        <label>Crédito %<input id="txCr" data-tx="credito" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 4,99"></label>
+        <label>Pix %<input id="txPx" data-tx="pix" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
+        <label>iFood %<input id="txIf" data-tx="ifood" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 12"></label></div>
+      <div class="mut" id="txMsg" role="status" style="min-height:1.3em"></div></details>
     <div id="fMoto" class="so-func fmoto"></div>
     <div id="fSt" class="fst" role="status"></div>
     <div class="row"><button class="pri" id="fSal" style="flex:0 0 auto">Salvar fechamento</button><span class="mut" id="fMsg"></span></div>
