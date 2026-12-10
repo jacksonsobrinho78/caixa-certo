@@ -161,7 +161,9 @@ const br = s => { const p = String(s || '').split('-'); return p.length === 3 ? 
 const nm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const CATS = { dog: 'Cachorro-quente', lanche: 'Hambúrgueres', combo: 'Combos', porcao: 'Porções', bebida: 'Bebidas', doce: 'Doces', outro: 'Outros' };
 const TIPOS = { funcionario: 'Funcionário', motoboy: 'Motoboy', insumos: 'Insumos / mercado', aluguel: 'Aluguel', contas: 'Luz, água, gás', outros: 'Outros' };
-const ERR_IA = { limite: 'Chegou no limite de leituras de hoje. Digite os itens ou tente amanhã.', bloqueada: 'Conta pausada: a leitura por IA está desligada.', ocupado: 'A leitura está ocupada agora. Tente de novo em instantes.' };
+const ERR_IA = { limite: 'Chegou no limite de leituras de hoje. Digite os itens ou tente amanhã.', bloqueada: 'Conta pausada: a leitura por IA está desligada.', ocupado: 'A leitura está ocupada agora. Tente de novo em instantes.',
+  login: 'Seu login venceu: toque em Sair e entre de novo.', foto_grande: 'A foto ficou grande demais. Tire um print dela e mande o print.',
+  recusado: 'A leitura não aceitou essa imagem.', sem_loja: 'Sua conta não está ligada a uma loja.', json: 'A leitura respondeu, mas não deu para entender a resposta. Tente de novo.' };
 let db = ctx.db, S = ctx.S, DI = null, listening = false, menu = [], vendas = [], desp = [], per = 'hoje', pend = null, ultErr = null;
 let mcfg = { diaria: 0, bairros: [], motoboys: null }, mraw = {}, mdiasAll = [], mpagsAll = [], mSel = 'm1', mdias = [], mpags = [], dia = null, mDirty = false, mQ = Promise.resolve(), mTm = null;
 // cfg/geral: o funcionário também lê. Guarda meta, troco, e uma cópia dos bairros/taxas e do WhatsApp do motoboy
@@ -374,7 +376,8 @@ function localPedidos(t) {
   return { pedidos, despesas };
 }
 async function pedirJSON(prompt, op) {
-  const o = await S(prompt, op); const j = String(o.text).match(/\{[\s\S]*\}/); return j ? JSON.parse(j[0]) : null;
+  const o = await S(prompt, op); const j = String(o.text).match(/\{[\s\S]*\}/);
+  try { return j ? JSON.parse(j[0]) : null; } catch (e) { console.error('resposta da IA', o.text); throw Object.assign(new Error('json'), { code: 'json' }); }
 }
 async function ia(t, img) {
   if (!S) return null; ultErr = null;
@@ -395,7 +398,7 @@ ENTREGA: palavras como "entrega", "entregar", "levar", "manda pro", "no bairro",
 Em CADA pedido informe também: "bairro" = se for entrega, o bairro cadastrado mais parecido com o que foi dito (se não houver parecido, escreva como foi dito); null se for retirada/balcão ou não disse. "endereco" = rua/número/referência se foi dito, senão null. "pagamento" = "dinheiro", "pix", "debito", "credito", "cartao" (cartão sem dizer qual), "ifood" ou null. "pagaCom" = quanto o cliente vai dar em dinheiro (ex.: "troco pra 50", "vai pagar com 100", "vai dar uma nota de 50") em número, senão null. NÃO coloque a taxa de entrega nem o troco como itens: o app soma a taxa pela tabela de bairros e calcula o troco.
 Responda SÓ com JSON: {"data":null,"pedidos":[{"rotulo":null,"bairro":null,"endereco":null,"pagamento":null,"pagaCom":null,"itens":[{"id":"...","nome":"...","categoria":"lanche","qtd":1,"preco":null}]}],"despesas":[{"tipo":"Insumos / mercado","descricao":"...","valor":0}]}`;
   try { return await pedirJSON(prompt, img ? { images: [img] } : {}); }
-  catch (e) { ultErr = e && e.code; return null; }
+  catch (e) { ultErr = (e && e.code) || 'ia'; console.error('ler', e); return null; }
 }
 
 // Se o microfone ainda está ouvindo, o Enviar primeiro desliga ele, espera a última frase chegar e só então envia
@@ -427,12 +430,22 @@ $('#foto').onchange = async e => { const f = e.target.files && e.target.files[0]
       th.src = URL.createObjectURL(imgs[0]); th.hidden = false; await processar($('#txt').value.trim(), imgs.length > 1 ? imgs : imgs[0]);
       if (total > imgs.length) msg(`Li as ${imgs.length} primeiras páginas de ${total}. Para o resto, mande um PDF ou print das outras.`); return; }
     msg('Preparando a foto…'); const img = await encolher(f, 1600); th.src = URL.createObjectURL(img); th.hidden = false; await processar($('#txt').value.trim(), img); }
-  catch (err) { msg('Não consegui abrir esse arquivo. Mande uma foto, um print, um PDF ou um texto.'); } };
+  catch (err) { console.error('foto', err); $('#interp').disabled = false; $('#interp span').textContent = 'Enviar';
+    msg('Não consegui abrir essa foto' + (err && err.message ? ' (' + err.message + ')' : '') + '. Tente tirar um print da foto e mandar o print, ou digite.'); } };
+// Diminui a foto para no máximo `lado` px e converte para JPEG (a IA só recebe JPEG).
+// Alguns celulares não abrem a foto pelo createImageBitmap (ex.: HEIC do iPhone, foto muito grande): tenta pelo <img>.
 async function encolher(f, lado) {
-  const bm = await createImageBitmap(f); const k = Math.min(1, lado / Math.max(bm.width, bm.height));
-  const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
-  c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height);
-  return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(), 'image/jpeg', .85));
+  let src = null;
+  try { src = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch (e) { src = null; }
+  if (!src) src = await new Promise((ok, no) => { const u = URL.createObjectURL(f), im = new Image();
+    im.onload = () => ok(im); im.onerror = () => no(new Error('formato da foto não abriu: ' + (f.type || 'sem tipo'))); im.src = u; });
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height; if (!w || !h) throw new Error('foto vazia');
+  const k = Math.min(1, lado / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); cx.drawImage(src, 0, 0, c.width, c.height);
+  const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .85));
+  if (b) return b;
+  if (f.type === 'image/jpeg' && f.size < 3e6) return f; // sem canvas: manda a original, se for JPEG pequeno
+  throw new Error('não consegui preparar a foto');
 }
 async function processar(t, img) {
   const btn = $('#interp'), bl = btn.querySelector('span'); btn.disabled = true; bl.textContent = img ? 'Lendo o papel…' : 'Somando…';
@@ -443,7 +456,7 @@ async function processar(t, img) {
     if (rs.length) r = { data: rs[0].data, pedidos: rs.flatMap(x => Array.isArray(x.pedidos) ? x.pedidos : [{ itens: x.vendas || [] }]), despesas: rs.flatMap(x => x.despesas || []) }; }
   else r = await ia(t, imgs[0] || null).catch(() => null);
   const viaIA = !!r; bl.textContent = 'Enviar';
-  if (!r && img) { btn.disabled = false; msg(ERR_IA[ultErr] || 'Não consegui ler a foto. Tente com mais luz e o papel reto, ou digite.'); return; }
+  if (!r && img) { btn.disabled = false; msg(!S ? 'Na demonstração não dá para ler foto. Na sua conta funciona.' : ERR_IA[ultErr] || 'Não consegui ler a foto. Tente com mais luz e o papel reto, ou digite.'); return; }
   if (!r) r = localPedidos(t); btn.disabled = false;
   const byId = Object.fromEntries(menu.map(m => [m.id, m]));
   const mapIt = v => { const m = (v.id && byId[v.id]) || menu.find(x => nm(x.nome) === nm(v.nome));
