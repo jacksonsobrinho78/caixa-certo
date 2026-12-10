@@ -263,7 +263,7 @@ function render() {
   const nomeV = v => v.rot || v.mesa || (v.tipo === 'entrega' || v.bairro ? 'Entrega ' + (v.bairro || '') : 'Balcão');
   const pgV = v => Object.entries(v.pagamento || {}).filter(([, x]) => +x > 0).map(([k]) => PAGN[k] || k).join(' + ');
   const H = [...V.map(v => ({ k: 'vendas', id: v.id, rep: rep2.has(v.id), data: v.data, ts: +v.ts || 0, n: nomeV(v),
-      t: (v.itens || []).filter(i => !ehTaxa(i.nome)).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), x: [v.bairro && (v.rot || v.mesa) ? v.bairro : '', pgV(v)].filter(Boolean).join(' · '), val: sumV(v) })),
+      t: (v.itens || []).filter(i => !ehTaxa(i.nome)).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), x: [v.bairro && (v.rot || v.mesa) ? v.bairro : '', (v.tipo === 'entrega' || v.bairro) && motoboys().length > 1 ? '🛵 ' + motoDe(v.moto || 'm1').nome : '', pgV(v)].filter(Boolean).join(' · '), val: sumV(v) })),
     ...D.map(x => ({ k: 'despesas', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Despesa', t: fixCat(x.tipo) + (x.descricao ? ' – ' + x.descricao : ''), val: -(+x.valor || 0) })),
     ...M.map(x => ({ k: 'motodias', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Motoboy do dia', t: 'diária, iFood e entregas', val: -mTot(x) }))]
     .filter(h => DONO || h.k === 'vendas').sort((x, y) => String(y.data).localeCompare(String(x.data)) || y.ts - x.ts).slice(0, 300);
@@ -642,6 +642,17 @@ $('#prev').addEventListener('change', e => { const t = e.target; if (!pend) retu
   renderPrev(); });
 $('#prev').addEventListener('click', async e => { const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.fechaok !== undefined) { $('#prev').innerHTML = ''; ultimo = null; return; }
+  if (t.dataset.mo !== undefined) { const ref = t.dataset.mv, mo = t.dataset.mo, box = t.parentElement; if (t.getAttribute('aria-pressed') === 'true') return;
+    box.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    let novo = null; for (let i = 0; i < 20 && !(novo = await trocaMoto(ref, mo).catch(() => false)) && novo !== false; i++) await new Promise(r => setTimeout(r, 200));
+    box.querySelectorAll('button').forEach(b => { b.disabled = false; });
+    if (!novo) { msg('Não consegui trocar o motoboy. Verifique a internet ou corrija pela aba Vendas.'); return; }
+    localStorage.setItem('bc-moto', mo);
+    // a venda pode ter ganhado outro id: atualiza os botões e o Desfazer
+    $('#prev').querySelectorAll('[data-mv="' + ref + '"]').forEach(b => { b.dataset.mv = novo; b.setAttribute('aria-pressed', String(b.dataset.mo === mo)); });
+    $('#prev').querySelectorAll('[data-edsal="' + ref + '"]').forEach(b => { b.dataset.edsal = novo; });
+    if (ultimo) ultimo.ids = ultimo.ids.map(x => x === ref ? novo : x);
+    msg('Entrega registrada para ' + motoDe(mo).nome + '. ✔'); return; }
   if (t.dataset.edsal !== undefined) { t.disabled = true; // a venda pode demorar um instante para chegar na lista
     for (let i = 0; i < 20 && !abrirEd(t.dataset.edsal); i++) await new Promise(r => setTimeout(r, 200));
     if (pend && pend.editando) { ultimo = null; msg('Acrescente o que faltou e toque em Salvar.'); } else { t.disabled = false; msg('Não achei a venda ainda. Tente pela aba Vendas.'); } return; }
@@ -674,7 +685,7 @@ async function salvar(btn, auto) {
         .concat(p.ent && +p.ent.taxa > 0 ? [{ nome: `Taxa de entrega (${p.ent.bairro})`, cat: 'outro', qtd: 1, preco: +p.ent.taxa }] : []);
       const r1 = await db.collection('vendas').add(Object.assign({ data: pend.data, texto: String(pend.texto || '').slice(0, 2000), ts, itens, total },
         p.rot ? { rot: p.rot, mesa: p.rot } : {}, p.ent ? { tipo: 'entrega', bairro: p.ent.bairro, moto: p.moto } : {}, p.end ? { endereco: p.end } : {},
-        p.pg ? { pagamento: { [p.pg]: total } } : {}, tr != null ? { pagaCom: p.pagaCom, troco: tr } : {})); if (r1 && r1.id) ids.push('vendas/' + r1.id); }
+        p.pg ? { pagamento: { [p.pg]: total } } : {}, tr != null ? { pagaCom: p.pagaCom, troco: tr } : {})); if (r1 && r1.id) { ids.push('vendas/' + r1.id); p.vref = 'vendas/' + r1.id; } }
     for (const d of ds) { const r2 = await db.collection('despesas').add({ data: pend.data, tipo: d.tipo, descricao: d.descricao, valor: d.valor, ts }); if (r2 && r2.id) ids.push('despesas/' + r2.id); }
     const novos = new Map(); peds.forEach(p => p.itens.forEach(i => { if (i.novo && i.preco > 0 && !/^pedido\b/i.test(String(i.nome).trim()) && !menu.some(m => nm(m.nome) === nm(i.nome))) novos.set(nm(i.nome), i); }));
     for (const i of novos.values()) await db.collection('cardapio').add({ nome: i.nome, cat: i.cat, preco: i.preco });
@@ -685,7 +696,7 @@ async function salvar(btn, auto) {
   if (ed) { try { await db.doc(ed.k + '/' + ed.id).delete(); } catch (e) { aviso = ' Mas não consegui tirar o lançamento antigo: apague ele na lista.'; } }
   pend = null; renderPrev(); $('#txt').value = ''; $('#thumb').hidden = true;
   msg((ed ? 'Correção salva! ✔' : (auto ? 'Salvo sozinho! ✔ ' : '') + (peds.length > 1 ? peds.length + ' pedidos salvos! ✔' : auto ? '' : 'Salvo! ✔')) + aviso + (!DONO && ds.length ? ' As despesas ficam visíveis só para o dono.' : ''));
-  // Depois de salvar: troco de cada pedido e o botão para mandar as entregas ao motoboy
+  // Depois de salvar: troco de cada pedido e, nas entregas, qual motoboy levou (o pedido em si o dono manda pelo WhatsApp)
   const util = peds.filter(p => p.ent || trocoDe(p) != null);
   const resumo = auto ? peds.map(p => `<p style="margin:0 0 6px"><b>${esc(p.rot || (p.ent ? p.ent.bairro : 'Balcão'))}</b> · ${esc(p.itens.map(i => i.qtd + ' ' + i.nome).join(', '))} · <b>${brl(tP(p))}</b>${p.pg ? ' · ' + esc(FORMAS[p.pg]) : ''}</p>`).join('') : '';
   const vid = !ed && peds.length === 1 ? ids.find(x => x.startsWith('vendas/')) : null;
@@ -693,9 +704,16 @@ async function salvar(btn, auto) {
   if (!util.length && (auto || ultimo || vid)) $('#prev').innerHTML = `<div class="okbox">${resumo}${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
   if (util.length) $('#prev').innerHTML = `<div class="okbox">${resumo}${util.map((p, i) => { const tr = trocoDe(p), nome = p.rot || (p.ent ? p.ent.bairro : 'Pedido ' + (i + 1));
     return `<div class="okp"><span><b>${esc(nome)}</b> · ${brl(tP(p))}${tr != null ? `<small>${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta ' + brl(-tr)} (paga com ${brl(p.pagaCom)})</small>` : ''}</span>
-      ${p.ent ? `<a class="zap" href="${zapMoto(msgMoto(p), p.moto)}" target="_blank" rel="noopener">Mandar pro ${motoboys().length > 1 ? esc(motoDe(p.moto).nome) : 'motoboy'}</a>` : ''}</div>`; }).join('')}
-    ${util.some(p => p.ent && !zapNum(motoDe(p.moto).zap)) ? `<p class="mut" style="margin:6px 0 0">${DONO ? 'Dica: coloque o WhatsApp de cada motoboy em ⚙ Configurações para ir direto para ele.' : 'O WhatsApp vai perguntar para quem mandar.'}</p>` : ''}
+      ${p.ent && p.vref && motoboys().length > 1 ? `<div class="mopc"><span>Quem levou?</span>${motoboys().map(m => `<button class="mini" data-mv="${esc(p.vref)}" data-mo="${esc(m.id)}" aria-pressed="${m.id === p.moto}">${esc(m.nome)}</button>`).join('')}</div>` : ''}</div>`; }).join('')}
     ${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
+}
+// Troca o motoboy de uma venda salva. O funcionário não pode alterar venda, então salva uma cópia e apaga a antiga (igual ao Corrigir).
+// Devolve a referência da venda (pode mudar), null se ela ainda não chegou na lista.
+async function trocaMoto(ref, mo) {
+  const id = ref.split('/')[1], v = vendas.find(x => x.id === id); if (!v) return null;
+  const novo = Object.assign({}, v, { moto: mo }); delete novo.id;
+  if (DONO) { await db.doc(ref).set(novo); return ref; }
+  const r = await db.collection('vendas').add(novo); await db.doc(ref).delete(); return 'vendas/' + r.id;
 }
 // Corrigir um lançamento da lista: abre de novo na conferência
 $('#hist').addEventListener('click', e => { const b = e.target.closest('[data-ed]'); if (b) abrirEd(b.dataset.ed); });
