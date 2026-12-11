@@ -326,7 +326,7 @@ const NUM = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, sei
 // Acha o item do cardápio no trecho: primeiro pelo nome inteiro; depois pelas palavras ("coca 600" = "Coca-Cola 600ml", "fritas media" = "Fritas média")
 const tokI = s => nm(s).replace(/(\d+)\s*(?:ml|l)\b/g, '$1').split(' ').filter(w => w && w !== 'x' && w !== 'de').map(w => /^\d/.test(w) ? w : w.replace(/s$/, ''));
 // sabores/recheios: nunca troca um pelo outro ("dog duplo com cheddar" não vira "Dog Duplo com Queijo")
-const SAB = new Set('queijo cheddar catupiry bacon frango calabresa egg ovo coracao costela picanha file salsicha duplo triplo simple completo calabres mussarela presunto milho dog cachorro frita porcao batata pastel'.split(' '));
+const SAB = new Set('queijo cheddar catupiry bacon frango calabresa egg ovo coracao costela picanha file salsicha duplo triplo simple completo calabres mussarela presunto milho dog cachorro frita batata pastel'.split(' '));
 // "cheddar" → "Adicional Cheddar" (ou "Adicional Cheddar na porção" quando o item é porção)
 function adicionalDe(x, base) {
   const w = tokI(x).filter(t => t !== 'extra' && t !== 'adicional'); if (!w.length) return null;
@@ -344,7 +344,13 @@ function acharItem(p) {
     .sort((a, b) => b.ok / b.t.length - a.ok / a.t.length || b.ok - a.ok);
   return c.length ? c[0].x : null;
 }
+// Fritas por peso: 150 g = pequena, 300 g = média, 500 g = grande ("150g de fritas", "fritas 300 gramas")
+const TAMG = { 150: 'pequena', 300: 'media', 500: 'grande' };
+const gramas = t => String(t)
+  .replace(/\b(150|300|500)\s*(?:g|gr|grs|gramas?)\b\.?\s*(?:de\s+)?(fritas?|batatas?(?:\s+fritas?)?)/gi, (m, g, f) => f + ' ' + TAMG[g])
+  .replace(/\b(fritas?|batatas?(?:\s+fritas?)?)\s*(?:de\s+)?(150|300|500)\s*(?:g|gr|grs|gramas?)\b\.?/gi, (m, f, g) => f + ' ' + TAMG[g]);
 function local(t) {
+  t = gramas(t);
   const out = { vendas: [], despesas: [] };
   const NW = '\\d+(?:[.,]\\d+)?|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|vinte|trinta';
   // quantidade = número pequeno ANTES do item; "sprite 600", "coca 2 litros" = tamanho, não quantidade
@@ -420,7 +426,7 @@ Cardápio (id | nome | tipo | preço):
 ${menu.map(m => `${m.id} | ${m.nome} | ${m.cat} | ${m.preco}`).join('\n') || '(vazio)'}
 Hoje é ${hoje()}.
 Extraia as vendas e as despesas. Converta números por extenso. Associe cada item vendido ao item do cardápio que é O MESMO produto, só escrito de outro jeito (ex.: "xis bacon" = "X-Bacon", "coca" = refrigerante lata, "dog duplo" = "Dog Duplo Prensado"). NUNCA troque sabor, recheio ou tamanho para achar um item: cheddar NÃO é queijo, catupiry NÃO é cheddar, frango NÃO é bacon, duplo NÃO é triplo, egg só se estiver escrito. Ex.: escrito "dog duplo com cheddar" e o cardápio só tem "Dog Duplo com Queijo" = NÃO é o mesmo. Se o produto exato não existir no cardápio e não der para montar com adicional (veja ADICIONAIS), use id null, escreva o nome como está no papel/texto (curto, com a primeira letra maiúscula, ex.: "Dog Duplo com Cheddar"), diga a categoria (dog, lanche, combo, porcao, bebida, doce ou outro) e preço null se não foi dito. ADICIONAIS: se o item escrito é um item do cardápio MAIS um ingrediente, e esse item com o ingrediente não existe pronto no cardápio, mas existe "Adicional <ingrediente>", devolva DOIS itens: o item base e o adicional, com a mesma quantidade. Ex.: "dog duplo com cheddar" sem "Dog Duplo com Cheddar" no cardápio = "Dog Duplo Prensado" + "Adicional Cheddar"; "2 x salada com bacon" = 2 X-Salada + 2 "Adicional Bacon". Para porções use o adicional "na porção" (ex.: "fritas com cheddar" sem esse item = fritas + "Adicional Cheddar na porção"). Se o item com o ingrediente já existe pronto (ex.: "Dog Duplo com Queijo", "Dog Bacon Prensado c/ Cheddar"), use ele, sem adicional. Se não existe nem pronto nem como adicional, use id null. Na dúvida, prefira id null: o dono confere e põe o preço uma vez. Valor de venda informado explicitamente (ex.: "fiz 300 de lanche") vira um item com qtd 1 e preco igual ao valor.
-QUANTIDADES: o número ANTES do item é a quantidade. "2 x salada", "2x salada", "2 xis salada" = 2 unidades do lanche X-Salada (o "x"/"xis" antes do nome é o tipo de lanche, nunca multiplicação). Item sem número = quantidade 1. Número DEPOIS do nome de bebida ou porção é o tamanho, não a quantidade ("sprite 600" = 1 Sprite 600 ml; "coca 2 litros" = 1 Coca 2 L; "fritas media" = 1 fritas média). "+" separa itens. Texto entre parênteses ou frases como "um deles sem ervilha", "sem cebola", "bem passado" são observações: NÃO viram item e NÃO mudam a quantidade.
+QUANTIDADES: o número ANTES do item é a quantidade. "2 x salada", "2x salada", "2 xis salada" = 2 unidades do lanche X-Salada (o "x"/"xis" antes do nome é o tipo de lanche, nunca multiplicação). Item sem número = quantidade 1. Número DEPOIS do nome de bebida ou porção é o tamanho, não a quantidade ("sprite 600" = 1 Sprite 600 ml; "coca 2 litros" = 1 Coca 2 L; "fritas media" = 1 fritas média). FRITAS POR PESO: 150 g (150g, 150 gr, 150 gramas) = fritas PEQUENA; 300 g = fritas MÉDIA; 500 g = fritas GRANDE. Ex.: "2 150g de fritas" = 2 fritas pequenas; "fritas 500g" = 1 fritas grande. O peso nunca é quantidade. "+" separa itens. Texto entre parênteses ou frases como "um deles sem ervilha", "sem cebola", "bem passado" são observações: NÃO viram item e NÃO mudam a quantidade.
 "Fulano veio buscar", "vai buscar" = retirada (bairro null) e rotulo "Fulano". "pagou 50", "deu 50", "pagou com 50" em dinheiro = pagaCom 50.
 Despesas: categorias já usadas: ${catList().join(', ')}. Use a que servir; se nenhuma servir, crie uma categoria nova, curta e clara (ex.: "Embalagens", "Gás", "Manutenção"). O campo tipo é o NOME da categoria. Valores do motoboy NÃO entram aqui (são controlados numa aba própria): ignore-os.
 ${equipe.length ? 'Equipe paga por dia (se disser que a pessoa trabalhou, lance uma despesa tipo "Funcionário", descricao "Diária – Nome", valor da diária, a menos que diga outro valor): ' + equipe.map(p => p.nome + ' R$ ' + p.diaria).join('; ') + '.\n' : ''}Se a pessoa disse um dia ("ontem", "sábado"), devolva a data em AAAA-MM-DD, senão null.
