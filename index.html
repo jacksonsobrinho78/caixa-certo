@@ -55,6 +55,10 @@ body:not(.func) .so-func{display:none!important}
 .tabs{display:flex;gap:8px;flex-wrap:wrap}
 .tabs button{background:rgba(255,255,255,.16);color:#fff;min-height:40px}
 .tabs button[aria-pressed=true]{background:var(--mus);color:#24170f}
+.tdia{position:relative;display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.16);color:#fff;min-height:40px;padding:0 12px;border-radius:999px;font-weight:700;cursor:pointer}
+.tdia[aria-pressed=true]{background:var(--mus);color:#24170f}
+.tdia input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.busca{width:100%;margin:4px 0 8px}
 .vw{display:flex;gap:4px;margin:0 0 14px;border-bottom:2px solid rgba(255,255,255,.3)}
 .vw a{color:#fff;text-decoration:none;font-weight:800;padding:10px 16px;min-height:44px;border-radius:10px 10px 0 0;opacity:.8}
 .vw a[aria-current=page]{background:var(--bg);color:var(--red);opacity:1}
@@ -245,6 +249,8 @@ th{font-size:13px;color:var(--mut);font-weight:600}
   <nav class="vw" aria-label="Seções"><a href="#caixa" id="lkC" aria-current="page">Caixa</a><a href="#motoboy" id="lkM" class="so-dono">Motoboy</a><a href="#vales" id="lkV">Vales</a><a href="#config" id="lkE" class="so-dono">⚙ Configurações</a></nav>
   <div class="tabs" id="tabs">
     <button data-p="hoje" aria-pressed="true">Hoje</button>
+    <button data-p="ontem" aria-pressed="false">Ontem</button>
+    <label class="tdia" aria-pressed="false"><span>📅 Outro dia</span><input type="date" id="perDia" aria-label="Escolher o dia"></label>
     <button data-p="7d" aria-pressed="false">7 dias</button>
     <button data-p="mes" aria-pressed="false">Este mês</button>
     <button data-p="ant" aria-pressed="false">Mês passado</button>
@@ -277,7 +283,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     <div class="row">
       <button id="mic" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9h-2z"/></svg><span id="micL">Falar</span></button>
       <label id="cam" class="camb" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg><span>Câmera</span><input type="file" id="foto" accept="image/*" capture="environment" aria-label="Tirar foto"></label>
-      <label id="arq" class="camb peq" hidden><span>📎 Arquivo</span><input type="file" id="foto2" accept="image/*,application/pdf,.pdf,text/plain,.txt,text/csv,.csv" aria-label="Mandar print, PDF ou arquivo"></label>
+      <label id="arq" class="camb peq" hidden><span>📎 Arquivo</span><input type="file" id="foto2" multiple accept="image/*,application/pdf,.pdf,text/plain,.txt,text/csv,.csv" aria-label="Mandar print, PDF ou arquivo"></label>
       <input type="date" id="dt" aria-label="Data do lançamento">
     </div>
     <img id="thumb" alt="Foto do papel enviada" hidden>
@@ -357,7 +363,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 </div></section>
 
 <section class="band" data-aba="vend"><div class="wrap g2">
-  <div class="card hl vds"><h2 style="margin-bottom:4px">Vendas do período</h2><p class="mut" style="margin:0 0 6px">A mais nova fica em cima. Toque em <b>Corrigir</b> para mudar ou acrescentar itens.</p><div id="histR"></div><ul id="hist"></ul></div>
+  <div class="card hl vds"><h2 style="margin-bottom:4px">Vendas do período</h2><p class="mut" style="margin:0 0 6px">A mais nova fica em cima. Toque em <b>Corrigir</b> para mudar ou acrescentar itens.</p><input type="search" id="busca" class="busca" placeholder="🔎 Procurar venda: cliente, item, bairro ou valor" aria-label="Procurar venda"><div id="histR"></div><ul id="hist"></ul></div>
   <div class="card so-func" id="fEntC"><h2>Entregas de hoje</h2>
     <label id="fEntML" style="display:block">Motoboy<select id="fEntM"></select></label>
     <div id="fEnt"></div></div>
