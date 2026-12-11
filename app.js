@@ -21,6 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
+const VERSAO = 'v44'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -132,7 +133,12 @@ async function abrirLoja() {
     remover: async e => { const { error } = await sb.rpc('remover_acesso', { p_email: e }); if (error) throw error; }
   };
   const { data: us } = await sb.auth.getUser(), quem = String(us && us.user && us.user.email || '').split('@')[0];
-  iniciarApp({ db: Dados.criarDB(Dados.backendSupabase(sb, l.id)), S: Dados.iaSupabase(sb), nome: l.nome, aviso, papel, equipeApi, quem });
+  const suporte = {
+    relatar: o => sb.functions.invoke('ler', { body: { relato: o } }).catch(() => {}),
+    souAdmin: async () => { const { data } = await sb.from('admins').select('user_id').limit(1); return !!(data && data.length); },
+    erros: async () => { const { data, error } = await sb.from('erros_leitura').select('*').gte('quando', new Date(Date.now() - 7 * 864e5).toISOString()).order('quando', { ascending: false }).limit(200); if (error) throw error; return data || []; }
+  };
+  iniciarApp({ db: Dados.criarDB(Dados.backendSupabase(sb, l.id)), S: Dados.iaSupabase(sb), nome: l.nome, aviso, papel, equipeApi, quem, suporte });
 }
 $('#ljForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -163,6 +169,24 @@ if (ctx.aviso) { const f = $('#faixa'); f.hidden = false; f.textContent = ctx.av
     bt(DONO ? 'Ver como funcionário' : 'Ver como dono', () => { location.search = DONO ? '?demo&func' : '?demo'; });
     bt('Recomeçar exemplo', () => { Dados.zerarDemo(); location.reload(); }); } }
 
+// Suporte (só para quem está na tabela admins): aviso das falhas de leitura de todas as lojas
+const COD_ERR = { pedido: 'pedido recusado (grande demais)', foto_grande: 'foto grande demais', limite: 'limite do dia acabou', ia: 'IA fora do ar', ocupado: 'IA ocupada',
+  recusado: 'IA recusou', resposta_cortada: 'resposta cortada', bloqueada: 'conta pausada', sem_loja: 'usuário sem loja', foto_celular: 'celular não abriu a foto',
+  app_json: 'resposta da IA estranha', app_ia: 'sem resposta (internet?)', cardapio_agrupado: 'cardápio grande (agrupado)', cardapio_parecidos: 'cardápio grande (só parecidos)', cardapio_cortado: 'cardápio cortado!' };
+async function suporteErros() {
+  if (!ctx.suporte || !DONO) return;
+  try { if (!(await ctx.suporte.souAdmin())) return;
+    const es = await ctx.suporte.erros(), dia = es.filter(e => Date.now() - new Date(e.quando) < 864e5);
+    const graves = dia.filter(e => !/^cardapio_(agrupado|parecidos)$/.test(e.codigo));
+    if (!es.length) return;
+    const linha = e => `<li><b>${new Date(e.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</b> · ${esc(e.loja_nome || '?')} (${esc(e.usuario || '')}) · ${esc(COD_ERR[e.codigo] || e.codigo)}${e.imagem ? ' · foto' : ''}${e.tamanho ? ' · ' + e.tamanho + ' letras' : ''}${e.detalhe ? '<br><small>' + esc(e.detalhe) + '</small>' : ''}</li>`;
+    const d = document.createElement('details'); d.className = 'suporte' + (graves.length ? ' ruim' : '');
+    d.innerHTML = `<summary>${graves.length ? '⚠ ' + graves.length + ' falha' + (graves.length > 1 ? 's' : '') + ' de leitura nas últimas 24 h' : '✔ Sem falhas de leitura nas últimas 24 h'} · ${es.length} em 7 dias (suporte)</summary><ul>${es.slice(0, 60).map(linha).join('')}</ul>`;
+    $('#faixa').after(d);
+  } catch (e) { console.warn('suporte', e); }
+}
+setTimeout(suporteErros, 1500);
+
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const brl = n => (+n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const pad = n => String(n).padStart(2, '0');
@@ -175,6 +199,7 @@ const TIPOS = { funcionario: 'Funcionário', motoboy: 'Motoboy', insumos: 'Insum
 const ERR_IA = { limite: 'Chegou no limite de leituras de hoje. Digite os itens ou tente amanhã.', bloqueada: 'Conta pausada: a leitura por IA está desligada.', ocupado: 'A leitura está ocupada agora. Tente de novo em instantes.', pedido: 'A leitura recusou o pedido (ficou grande demais). Me avise.',
   login: 'Seu login venceu: toque em Sair e entre de novo.', foto_grande: 'A foto ficou grande demais. Tire um print dela e mande o print.',
   recusado: 'A leitura não aceitou essa imagem.', sem_loja: 'Sua conta não está ligada a uma loja.', json: 'A leitura respondeu, mas não deu para entender a resposta. Tente de novo.' };
+const relatar = o => { try { if (ctx.suporte) ctx.suporte.relatar(Object.assign({ versao: VERSAO, papel: ctx.papel }, o)); } catch (e) {} };
 let db = ctx.db, S = ctx.S, DI = null, listening = false, menu = [], vendas = [], desp = [], per = 'hoje', pend = null, ultErr = null;
 let mcfg = { diaria: 0, bairros: [], motoboys: null }, mraw = {}, mdiasAll = [], mpagsAll = [], mSel = 'm1', mdias = [], mpags = [], dia = null, mDirty = false, mQ = Promise.resolve(), mTm = null;
 // cfg/geral: o funcionário também lê. Guarda meta, troco, e uma cópia dos bairros/taxas e do WhatsApp do motoboy
@@ -422,32 +447,19 @@ async function pedirJSON(prompt, op) {
   try { return j ? JSON.parse(j[0]) : null; } catch (e) { console.error('resposta da IA', o.text); throw Object.assign(new Error('json'), { code: 'json' }); }
 }
 async function ia(t, img) {
-  if (!S) return null; ultErr = null; const lista = menu.slice();
-  const obs = t ? '\nObservação dele: """' + t + '"""' : '';
-  const fonte = img ? 'O dono mandou uma IMAGEM. Pode ser (a) foto de um papel escrito à mão com as anotações do dia (marcações tipo tracinhos/pauzinhos contam 1 cada; leia com cuidado números e nomes abreviados) ou (b) print, comanda impressa ou relatório de um sistema de pedidos (TalkyFood, iFood, WhatsApp...). No caso (b), CADA pedido do documento vira um item de "pedidos" (rotulo = nome do cliente ou número do pedido), com os itens e quantidades; "Retirada", "Balcão", "Buscar", "Consumo no local" ou "Mesa" = bairro null; "Entrega"/"Delivery" ou pedido com endereço = entrega, com o bairro do endereço; pedidos do iFood têm pagamento "ifood". Ignore pedidos cancelados. Se o documento NÃO mostrar os itens de um pedido (só o cliente e o valor), devolva nesse pedido UM item com id null, nome "Pedido " + o número ou o cliente (ex.: "Pedido #1234"), categoria "outro", qtd 1 e preco = valor dos produtos (o total do pedido MENOS a taxa de entrega, se ela aparecer separada). Nunca deixe um pedido sem itens.' + obs : 'O dono falou, escreveu ou colou o texto de um sistema de pedidos (pode ter erros de transcrição):\n"""' + t + '"""';
-  const prompt = `Você organiza o caixa de uma lanchonete brasileira. ${fonte}
-Cardápio (id | nome | tipo | preço):
-${lista.map((m, k) => `${k + 1} | ${m.nome} | ${m.cat} | ${m.preco}`).join('\n') || '(vazio)'}
-Hoje é ${hoje()}.
-Extraia as vendas e as despesas. Converta números por extenso. Associe cada item vendido ao item do cardápio que é O MESMO produto, só escrito de outro jeito (ex.: "xis bacon" = "X-Bacon", "coca" = refrigerante lata, "dog duplo" = "Dog Duplo Prensado"). NUNCA troque sabor, recheio ou tamanho para achar um item: cheddar NÃO é queijo, catupiry NÃO é cheddar, frango NÃO é bacon, duplo NÃO é triplo, egg só se estiver escrito. Ex.: escrito "dog duplo com cheddar" e o cardápio só tem "Dog Duplo com Queijo" = NÃO é o mesmo. Se o produto exato não existir no cardápio e não der para montar com adicional (veja ADICIONAIS), use id null, escreva o nome como está no papel/texto (curto, com a primeira letra maiúscula, ex.: "Dog Duplo com Cheddar"), diga a categoria (dog, lanche, combo, porcao, bebida, doce ou outro) e preço null se não foi dito. ADICIONAIS: se o item escrito é um item do cardápio MAIS um ingrediente, e esse item com o ingrediente não existe pronto no cardápio, mas existe "Adicional <ingrediente>", devolva DOIS itens: o item base e o adicional, com a mesma quantidade. Ex.: "dog duplo com cheddar" sem "Dog Duplo com Cheddar" no cardápio = "Dog Duplo Prensado" + "Adicional Cheddar"; "2 x salada com bacon" = 2 X-Salada + 2 "Adicional Bacon". Para porções use o adicional "na porção" (ex.: "fritas com cheddar" sem esse item = fritas + "Adicional Cheddar na porção"). Se o item com o ingrediente já existe pronto (ex.: "Dog Duplo com Queijo", "Dog Bacon Prensado c/ Cheddar"), use ele, sem adicional. Se não existe nem pronto nem como adicional, use id null. Na dúvida, prefira id null: o dono confere e põe o preço uma vez. Valor de venda informado explicitamente (ex.: "fiz 300 de lanche") vira um item com qtd 1 e preco igual ao valor.
-QUANTIDADES: o número ANTES do item é a quantidade. "2 x salada", "2x salada", "2 xis salada" = 2 unidades do lanche X-Salada (o "x"/"xis" antes do nome é o tipo de lanche, nunca multiplicação). Item sem número = quantidade 1. Número DEPOIS do nome de bebida ou porção é o tamanho, não a quantidade ("sprite 600" = 1 Sprite 600 ml; "coca 2 litros" = 1 Coca 2 L; "fritas media" = 1 fritas média). FRITAS POR PESO: 150 g (150g, 150 gr, 150 gramas) = fritas PEQUENA; 300 g = fritas MÉDIA; 500 g = fritas GRANDE. Ex.: "2 150g de fritas" = 2 fritas pequenas; "fritas 500g" = 1 fritas grande. O peso nunca é quantidade. NUNCA ponha a quantidade dentro do nome do item: "2 copos com gelo e limão" = qtd 2 do item "Copo com gelo e limão" (não um item chamado "2 copos..."). "copo", "copo com gelo", "gelo e limão" = o copo com gelo e limão do cardápio. "+" separa itens. Texto entre parênteses ou frases como "um deles sem ervilha", "sem cebola", "bem passado" são observações: NÃO viram item e NÃO mudam a quantidade.
-"Fulano veio buscar", "vai buscar" = retirada (bairro null) e rotulo "Fulano". "pagou 50", "deu 50", "pagou com 50" em dinheiro = pagaCom 50.
-Despesas: categorias já usadas: ${catList().join(', ')}. Use a que servir; se nenhuma servir, crie uma categoria nova, curta e clara (ex.: "Embalagens", "Gás", "Manutenção"). O campo tipo é o NOME da categoria. Valores do motoboy NÃO entram aqui (são controlados numa aba própria): ignore-os.
-${equipe.length ? 'Equipe paga por dia (se disser que a pessoa trabalhou, lance uma despesa tipo "Funcionário", descricao "Diária – Nome", valor da diária, a menos que diga outro valor): ' + equipe.map(p => p.nome + ' R$ ' + p.diaria).join('; ') + '.\n' : ''}Se a pessoa disse um dia ("ontem", "sábado"), devolva a data em AAAA-MM-DD, senão null.
-PEDIDOS: se a pessoa falou de pedidos, clientes, mesas ou entregas separados (ex.: "primeiro pedido… outro pedido…", "a mesa 2 pediu…", "pro João…"), devolva cada um como um item de "pedidos", na ordem em que foram ditos, com "rotulo" curto se ela deu um nome (ex.: "Mesa 2", "João", "iFood"; "mesa 3" ou "m3" = rotulo "Mesa 3"), senão rotulo null. Se for uma lista única (o total do dia, um papel com tracinhos), devolva UM pedido só. Nunca junte nem some itens de pedidos diferentes. Inclua TODOS os itens citados, mesmo os que não estão no cardápio.
-Bairros de entrega cadastrados (nome | taxa): ${bairrosEnt().map(b => b.nome + ' | ' + (+b.taxa || 0)).join('; ') || '(nenhum)'}.
-ENTREGA: palavras como "entrega", "entregar", "levar", "manda pro", "no bairro", ou o nome de um bairro indicam que o pedido é de entrega. O nome do bairro e do cliente podem vir com erro de transcrição (ex.: "Magalhãs" = "Magalhães"). "pedido da Ingrid" = rotulo "Ingrid". Se disser só "fora" (fora da cidade) e houver um bairro "Fora" na lista, use "Fora", a menos que diga o nome de um lugar da lista.
-Em CADA pedido informe também: "bairro" = se for entrega, o bairro cadastrado mais parecido com o que foi dito (se não houver parecido, escreva como foi dito); null se for retirada/balcão ou não disse. "endereco" = rua/número/referência se foi dito, senão null. "pagamento" = "dinheiro", "pix", "debito", "credito", "cartao" (cartão sem dizer qual), "ifood" ou null. "pagaCom" = quanto o cliente vai dar em dinheiro (ex.: "troco pra 50", "vai pagar com 100", "vai dar uma nota de 50") em número, senão null. NÃO coloque a taxa de entrega nem o troco como itens: o app soma a taxa pela tabela de bairros e calcula o troco.
-Responda SÓ com JSON: {"data":null,"pedidos":[{"rotulo":null,"bairro":null,"endereco":null,"pagamento":null,"pagaCom":null,"itens":[{"id":"...","nome":"...","categoria":"lanche","qtd":1,"preco":null}]}],"despesas":[{"tipo":"Insumos / mercado","descricao":"...","valor":0}]}`;
-  // o servidor aceita até 40 mil letras: se passar, manda o cardápio sem o tipo
-  let pr = prompt; if (pr.length > 38000) pr = pr.replace(lista.map((m, k) => `${k + 1} | ${m.nome} | ${m.cat} | ${m.preco}`).join('\n'), lista.map((m, k) => `${k + 1} | ${m.nome} | ${m.preco}`).join('\n'));
-  if (pr.length > 38000) console.warn('pedido grande', pr.length);
-  try { const r = await pedirJSON(pr, img ? { images: [img] } : {});
+  if (!S) return null; ultErr = null;
+  // as instruções vêm do leitura.js (o mesmo que o teste automático confere)
+  const L = Leitura.montar({ menu, texto: t, imagem: !!img, hoje: hoje(), cats: catList(), equipe, bairros: bairrosEnt() }), lista = L.lista;
+  if (L.modo !== 'completo') relatar({ codigo: 'cardapio_' + L.modo, detalhe: menu.length + ' itens, mandei ' + lista.length, tamanho: L.tamanho, imagem: !!img });
+  try { const r = await pedirJSON(L.prompt, img ? { images: [img] } : {});
     // a IA responde com o número do item na lista; aqui volta para o id de verdade
     const volta = i => { if (!i) return; const m = lista[+i.id - 1]; i.id = /^\d+$/.test(String(i.id)) && m ? m.id : null; };
     if (r) { (r.pedidos || []).forEach(p => (p.itens || []).forEach(volta)); (r.vendas || []).forEach(volta); }
     return r; }
-  catch (e) { ultErr = (e && e.code) || 'ia'; console.error('ler', e); return null; }
+  catch (e) { ultErr = (e && e.code) || 'ia'; console.error('ler', e);
+    // erros que o servidor já registra não precisam ir de novo; os do celular (resposta estranha, sem internet) vão
+    if (!['limite', 'bloqueada', 'pedido', 'foto_grande', 'login', 'sem_loja', 'ocupado', 'recusado'].includes(ultErr)) relatar({ codigo: 'app_' + ultErr, detalhe: String(e && e.message || e).slice(0, 300), tamanho: L.tamanho, imagem: !!img });
+    return null; }
 }
 
 // Se o microfone ainda está ouvindo, o Enviar primeiro desliga ele, espera a última frase chegar e só então envia
@@ -479,7 +491,7 @@ $('#foto').onchange = async e => { const f = e.target.files && e.target.files[0]
       th.src = URL.createObjectURL(imgs[0]); th.hidden = false; await processar($('#txt').value.trim(), imgs.length > 1 ? imgs : imgs[0]);
       if (total > imgs.length) msg(`Li as ${imgs.length} primeiras páginas de ${total}. Para o resto, mande um PDF ou print das outras.`); return; }
     msg('Preparando a foto…'); const img = await encolher(f, 1600); th.src = URL.createObjectURL(img); th.hidden = false; await processar($('#txt').value.trim(), img); }
-  catch (err) { console.error('foto', err); $('#interp').disabled = false; $('#interp span').textContent = 'Enviar';
+  catch (err) { console.error('foto', err); relatar({ codigo: 'foto_celular', detalhe: String(err && err.message || err).slice(0, 200) + ' · ' + (f.type || 'sem tipo') + ' · ' + Math.round((f.size || 0) / 1024) + ' KB · ' + navigator.userAgent.slice(0, 120), imagem: true }); $('#interp').disabled = false; $('#interp span').textContent = 'Enviar';
     msg('Não consegui abrir essa foto' + (err && err.message ? ' (' + err.message + ')' : '') + '. Tente tirar um print da foto e mandar o print, ou digite.'); } };
 // Diminui a foto para no máximo `lado` px e converte para JPEG (a IA só recebe JPEG).
 // Alguns celulares não abrem a foto pelo createImageBitmap (ex.: HEIC do iPhone, foto muito grande): tenta pelo <img>.
