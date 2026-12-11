@@ -1,5 +1,5 @@
 // Deixa o app abrir mesmo sem internet (usa a última versão guardada)
-const V = 'bateucaixa-v54';
+const V = 'bateucaixa-v55';
 const ARQ = ['./', 'index.html', 'app.js', 'dados.js', 'leitura.js', 'config.js', 'manifest.webmanifest', 'icone.svg', 'icone-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(ARQ))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k))))); self.clients.claim(); });
