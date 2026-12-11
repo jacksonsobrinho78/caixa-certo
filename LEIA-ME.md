@@ -96,3 +96,12 @@ Tudo é feito no Supabase, em **Table Editor > lojas**:
 - **Atualização ao vivo entre dois celulares.** Hoje o app busca os dados de novo quando você volta para ele.
 - **Termos de uso e política de privacidade (LGPD)** antes de cobrar.
 - **Nome definitivo e busca no INPI.**
+
+## Publicar uma versão nova
+Use `./publicar.sh "o que mudou"` (no Git Bash). Ele sobe o número da versão, roda o teste automático
+(`node testes/teste-leitura.mjs`) e só publica se tudo passar.
+
+## Falhas de leitura (suporte)
+- As instruções da IA são montadas em `app/leitura.js`. Cardápio grande é encolhido sozinho para ficar abaixo de 38 mil letras (o servidor aceita 40 mil).
+- Toda falha de leitura (no servidor ou no celular) fica na tabela `erros_leitura` (`supabase/erros-leitura.sql`).
+- Quem está na tabela `admins` vê no topo do app um aviso com as falhas das últimas 24 h de todas as lojas.
