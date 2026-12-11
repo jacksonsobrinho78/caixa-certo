@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v54'; // acompanhe o número do sw.js
+const VERSAO = 'v55'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -232,7 +232,7 @@ const motoboys = () => { let l = DONO && mcfgOk ? mcfg.motoboys : geral.motoboys
 const motoDe = id => { const l = motoboys(); return l.find(m => m.id === id) || l[0]; };
 const motoV = x => motoDe(x.moto || 'm1').id;
 const mId = (d, m) => m === 'm1' ? d : d + '_' + m;
-const padraoMoto = () => { const v = localStorage.getItem('bc-moto'); return motoboys().some(m => m.id === v) ? v : motoboys()[0].id; };
+const padraoMoto = () => { const v = localStorage.getItem('bc-moto'), l = motoboys(), pagos = l.filter(m => !m.sp); return pagos.some(m => m.id === v) ? v : (pagos[0] || l[0]).id; };
 const zapNum = z => { let n = String(z || '').replace(/\D/g, ''); if (n && n.length <= 11) n = '55' + n; return n; };
 function sincBairros() {
   if (!DONO || !geralOk || !mcfgOk) return;
@@ -798,7 +798,7 @@ $('#prev').addEventListener('change', e => { const t = e.target; if (!pend) retu
   if (t.dataset.pb !== undefined) { const p = P('pb'), b = acharBairro(t.value);
     p.ent = !t.value ? null : b ? { bairro: String(b.nome), taxa: +b.taxa || 0 } : { bairro: t.value, taxa: p.ent ? p.ent.taxa : 0 }; }
   if (t.dataset.pt !== undefined && P('pt').ent) P('pt').ent.taxa = Math.max(0, numBR(t.value));
-  if (t.dataset.pm !== undefined) { P('pm').moto = t.value; localStorage.setItem('bc-moto', t.value); }
+  if (t.dataset.pm !== undefined) { P('pm').moto = t.value; if (!motoDe(t.value).sp) localStorage.setItem('bc-moto', t.value); }
   if (t.dataset.pe !== undefined) P('pe').end = t.value.trim().slice(0, 120);
   if (t.dataset.pg !== undefined) P('pg').pg = t.value;
   if (t.dataset.pp !== undefined) P('pp').pagaCom = Math.max(0, numBR(t.value));
@@ -810,7 +810,7 @@ $('#prev').addEventListener('click', async e => { const t = e.target.closest('bu
     let novo = null; for (let i = 0; i < 20 && !(novo = await trocaMoto(ref, mo).catch(() => false)) && novo !== false; i++) await new Promise(r => setTimeout(r, 200));
     box.querySelectorAll('button').forEach(b => { b.disabled = false; });
     if (!novo) { msg('Não consegui trocar o motoboy. Verifique a internet ou corrija pela aba Vendas.'); return; }
-    localStorage.setItem('bc-moto', mo);
+    if (!motoDe(mo).sp) localStorage.setItem('bc-moto', mo);
     // a venda pode ter ganhado outro id: atualiza os botões e o Desfazer
     $('#prev').querySelectorAll('[data-mv="' + ref + '"]').forEach(b => { b.dataset.mv = novo; b.setAttribute('aria-pressed', String(b.dataset.mo === mo)); });
     $('#prev').querySelectorAll('[data-edsal="' + ref + '"]').forEach(b => { b.dataset.edsal = novo; });
@@ -868,7 +868,7 @@ async function salvar(btn, auto) {
   if (!util.length && (auto || ultimo || vid)) $('#prev').innerHTML = `<div class="okbox">${resumo}${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
   if (util.length) $('#prev').innerHTML = `<div class="okbox">${resumo}${util.map((p, i) => { const tr = trocoDe(p), nome = p.rot || (p.ent ? p.ent.bairro : 'Pedido ' + (i + 1));
     return `<div class="okp"><span><b>${esc(nome)}</b> · ${brl(tP(p))}${tr != null ? `<small>${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta ' + brl(-tr)} (paga com ${brl(p.pagaCom)})</small>` : ''}</span>
-      ${p.ent && p.vref && motoboys().length > 1 ? `<div class="mopc"><span>Quem levou?</span>${motoboys().map(m => `<button class="mini" data-mv="${esc(p.vref)}" data-mo="${esc(m.id)}" aria-pressed="${m.id === p.moto}">${esc(m.nome)}</button>`).join('')}</div>` : ''}</div>`; }).join('')}
+      ${p.ent && p.vref && motoboys().length > 1 ? `<div class="mopc"><span>Quem levou?</span>${motoboys().map(m => `<button class="mini" data-mv="${esc(p.vref)}" data-mo="${esc(m.id)}" aria-pressed="${m.id === p.moto}">${esc(m.nome)}${m.sp ? ' <small>(sem repasse)</small>' : ''}</button>`).join('')}</div>` : ''}</div>`; }).join('')}
     ${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
 }
 const ehMesa = p => !p.ent && !!p.rot && (/^mesa\s*\d+$/i.test(meNomeDe(p.rot)) || !!meDe(meId(meNomeDe(p.rot))));
@@ -1231,6 +1231,7 @@ async function rodaSinc() {
   const dias = new Set(vendas.filter(v => (v.tipo === 'entrega' || v.bairro) && String(v.data) >= lim).map(v => v.data));
   mdiasAll.filter(x => x.auto === true && String(x.data) >= lim).forEach(x => dias.add(x.data)); // pedido apagado: conta de novo
   for (const d of dias) for (const m of motoboys()) {
+    if (m.sp) continue;
     if (mDirty && d === mdt.value && m.id === mSel) continue;
     const f = mdiasAll.find(x => x.data === d && motoV(x) === m.id); if (f && f.auto !== true) continue;
     const entregas = ord(Object.entries(contaPedidos(d, m.id)).map(([b, x]) => ({ b, q: x.q, t: x.t })));
@@ -1335,18 +1336,19 @@ function renderMSel() { const l = motoboys(), v = localStorage.getItem('bc-moto-
   $('#mSelL').hidden = l.length < 2; $('#mSel').innerHTML = l.map(m => `<option value="${esc(m.id)}"${m.id === mSel ? ' selected' : ''}>${esc(m.nome)}</option>`).join(''); }
 $('#mSel').addEventListener('change', e => { trocaDia(); mSel = e.target.value; localStorage.setItem('bc-moto-aba', mSel); filtraMoto(); carregaDia(); renderAcerto(); renderRel(); });
 let cMot = [];
-function renderMot() { if ($('#cMot').contains(document.activeElement)) return; cMot = motoboys().map(m => ({ id: m.id, nome: String(m.nome), zap: String(m.zap || ''), diaria: +m.diaria || 0 })); drawMot(); }
+function renderMot() { if ($('#cMot').contains(document.activeElement)) return; cMot = motoboys().map(m => ({ id: m.id, nome: String(m.nome), zap: String(m.zap || ''), diaria: +m.diaria || 0, sp: !!m.sp })); drawMot(); }
 function drawMot() { $('#cMot').innerHTML = cMot.map((m, i) => `<div class="mot"><label>Nome<input data-mo="${i}" data-f="nome" value="${esc(m.nome)}" placeholder="Ex.: João"></label><button class="x" data-mx="${i}" style="align-self:end" aria-label="Tirar ${esc(m.nome || 'motoboy')}">×</button>
-  <div class="mz"><label>WhatsApp (com DDD)<input data-mo="${i}" data-f="zap" type="tel" inputmode="tel" autocomplete="off" value="${esc(m.zap)}" placeholder="48 99999-9999"></label><label>Diária R$<input data-mo="${i}" data-f="diaria" type="text" inputmode="decimal" autocomplete="off" data-rs placeholder="0,00" value="${vBR(m.diaria)}"></label></div></div>`).join(''); }
-$('#cMot').addEventListener('input', e => { const t = e.target; if (t.dataset.mo === undefined) return; const m = cMot[+t.dataset.mo]; m[t.dataset.f] = t.dataset.f === 'diaria' ? (+t.value || 0) : t.value; });
+  <div class="mz"><label>WhatsApp (com DDD)<input data-mo="${i}" data-f="zap" type="tel" inputmode="tel" autocomplete="off" value="${esc(m.zap)}" placeholder="48 99999-9999"></label><label>Diária R$<input data-mo="${i}" data-f="diaria" type="text" inputmode="decimal" autocomplete="off" data-rs placeholder="0,00" value="${vBR(m.diaria)}"></label></div><label class="chk" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-mo="${i}" data-f="sp"${m.sp ? ' checked' : ''}> Não recebe pelas entregas (ex.: o dono que entrega)</label></div>`).join(''); }
+$('#cMot').addEventListener('input', e => { const t = e.target; if (t.dataset.mo === undefined) return; const m = cMot[+t.dataset.mo]; m[t.dataset.f] = t.dataset.f === 'diaria' ? (+t.value || 0) : t.dataset.f === 'sp' ? t.checked : t.value; if (t.dataset.f === 'sp' && t.checked) { m.diaria = 0; drawMot(); } });
 $('#cMot').addEventListener('click', e => { const b = e.target.closest('[data-mx]'); if (!b) return; if (cMot.length < 2) { $('#cMMsg').textContent = 'Precisa ter pelo menos um motoboy.'; return; } cMot.splice(+b.dataset.mx, 1); drawMot(); });
 $('#cMAdd').onclick = () => { cMot.push({ id: 'm' + Date.now().toString(36), nome: '', zap: '', diaria: 0 }); drawMot(); const l = $('#cMot').querySelector('.mot:last-child input'); if (l) l.focus(); };
 $('#cMSal').onclick = async () => { const st = $('#cMMsg'); st.textContent = '';
-  const l = cMot.filter(m => m.nome.trim()).map(m => ({ id: m.id, nome: m.nome.trim().slice(0, 40), zap: m.zap.replace(/[^\d+ ()-]/g, '').trim(), diaria: +m.diaria || 0 }));
+  const l = cMot.filter(m => m.nome.trim()).map(m => Object.assign({ id: m.id, nome: m.nome.trim().slice(0, 40), zap: m.zap.replace(/[^\d+ ()-]/g, '').trim(), diaria: m.sp ? 0 : +m.diaria || 0 }, m.sp ? { sp: true } : {}));
+  if (!l.some(m => !m.sp)) { st.textContent = 'Precisa ter pelo menos um motoboy que recebe pelas entregas.'; return; }
   if (!l.length) { st.textContent = 'Coloque o nome de pelo menos um motoboy.'; return; }
   $('#cMSal').disabled = true;
   try { await db.doc('moto/config').set(Object.assign({}, mraw, { diaria: l[0].diaria, bairros: mcfg.bairros, motoboys: l }));
-    await salvaGeral({ motoboys: l.map(m => ({ id: m.id, nome: m.nome, zap: m.zap })), zapMoto: l[0].zap });
+    await salvaGeral({ motoboys: l.map(m => Object.assign({ id: m.id, nome: m.nome, zap: m.zap }, m.sp ? { sp: true } : {})), zapMoto: (l.find(m => !m.sp) || l[0]).zap });
     st.textContent = l.length + ' motoboy' + (l.length === 1 ? '' : 's') + ' salvo' + (l.length === 1 ? '' : 's') + '.'; }
   catch (e) { st.textContent = 'Não salvou (' + ((e && (e.code || e.message)) || 'erro') + '). Confira a internet; se continuar, saia e entre de novo.'; }
   $('#cMSal').disabled = false; };
