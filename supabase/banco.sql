@@ -13,7 +13,7 @@ create table if not exists lojas (
   plano text not null default 'teste',          -- teste | pago | fundador
   teste_ate date not null default (current_date + 30),
   ativa boolean not null default true,          -- false = bloqueada (ex.: não pagou)
-  limite_leituras int not null default 40       -- leituras por IA por dia
+  limite_leituras int not null default 150       -- leituras por IA por dia
 );
 
 -- Quem tem acesso a cada loja (hoje só o dono; depois, funcionários)
