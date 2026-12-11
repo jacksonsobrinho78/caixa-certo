@@ -566,11 +566,11 @@ function blocoPed(p, pi) {
       <label>Entrega<select data-pb="${pi}"><option value="">Retirada no balcão</option>${bs.map(b => `<option${p.ent && p.ent.bairro === b.nome ? ' selected' : ''}>${esc(b.nome)}</option>`).join('')}${fora ? `<option selected>${esc(p.ent.bairro)}</option>` : ''}</select></label></div>
     ${!bs.length ? `<p class="mut" style="margin:4px 0">${DONO ? 'Para somar a taxa sozinho, cadastre os bairros e as taxas em ⚙ Configurações.' : 'Peça ao dono para cadastrar os bairros e as taxas de entrega.'}</p>` : ''}
     ${fora ? `<p class="avs">O bairro "${esc(p.ent.bairro)}" não está na tabela: confira a taxa.</p>` : p.ent && !(+p.ent.taxa) ? '<p class="avs">Digite a taxa de entrega cobrada do cliente.</p>' : ''}
-    ${p.ent ? `<div class="pr2"><label>Taxa de entrega (R$)<input type="number" step="0.01" min="0" inputmode="decimal" data-pt="${pi}" value="${+p.ent.taxa || 0}"></label>
+    ${p.ent ? `<div class="pr2"><label>Taxa de entrega (R$)<input type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" data-pt="${pi}" value="${vBR(p.ent.taxa)}"></label>
       <label>Endereço<input data-pe="${pi}" value="${esc(p.end)}" placeholder="opcional"></label></div>` : ''}
     ${p.ent && motoboys().length > 1 ? `<div class="pr2"><label>Motoboy<select data-pm="${pi}">${motoboys().map(m => `<option value="${esc(m.id)}"${m.id === p.moto ? ' selected' : ''}>${esc(m.nome)}</option>`).join('')}</select></label><span></span></div>` : ''}
     <div class="pr2"><label>Pagamento<select data-pg="${pi}"><option value="">—</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}"${p.pg === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-      ${p.pg === 'dinheiro' ? `<label>Cliente paga com (R$)<input type="number" step="0.01" min="0" inputmode="decimal" data-pp="${pi}" value="${p.pagaCom || ''}" placeholder="ex.: 50"></label>` : '<span></span>'}</div>
+      ${p.pg === 'dinheiro' ? `<label>Cliente paga com (R$)<input type="text" inputmode="decimal" autocomplete="off" data-pp="${pi}" value="${vBR(p.pagaCom)}" placeholder="ex.: 50"></label>` : '<span></span>'}</div>
     ${tr != null ? `<p class="troco${tr < 0 ? ' neg' : ''}">${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta <b>' + brl(-tr) + '</b>: o valor dado é menor que o total'}</p>` : ''}
   </div>`;
 }
@@ -588,6 +588,10 @@ function repetidoDe(p, pi) {
   const j = pend.pedidos.findIndex(q => sigP(q) === sg);
   return j > -1 && j < pi ? 'Parece repetido: igual ao pedido ' + (j + 1) + ' desta conferência.' : '';
 }
+const numBR = v => { let t = String(v == null ? '' : v).trim().replace(/[^\d.,-]/g, ''); if (!t) return 0;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); else if ((t.match(/\./g) || []).length > 1) t = t.replace(/\./g, '');
+  const n = parseFloat(t); return isFinite(n) ? n : 0; };
+const vBR = n => !+n ? '' : +n % 1 ? (+n).toFixed(2).replace('.', ',') : String(+n);
 const itemVazio = () => ({ nome: '', cat: 'outro', qtd: 1, preco: 0, novo: true });
 function renderPrev() {
   const P = $('#prev'); if (!pend) { P.innerHTML = ''; return; }
@@ -605,8 +609,8 @@ function renderPrev() {
     ${varios ? `<div class="pedh"><b>Pedido ${pi + 1}${p.rot ? ' · ' + esc(p.rot) : ''}</b><span>${brl(tP(p))}</span><button class="x" data-rmp="${pi}" aria-label="Tirar o pedido ${pi + 1}">×</button></div>` : ''}
     ${p.itens.map((i, n) => `<div class="it">
       <div class="inw"><input data-p="${pi}" data-i="${n}" data-f="nome" list="dlMenu" value="${esc(i.nome)}" placeholder="Nome do item" aria-label="Item">${i.novo && i.nome ? '<span class="novo">novo</span>' : ''}</div>
-      <label>Qtd<input type="number" inputmode="numeric" min="0" data-p="${pi}" data-i="${n}" data-f="qtd" value="${i.qtd}"></label>
-      <label>Preço<input type="number" step="0.01" inputmode="decimal" min="0" data-p="${pi}" data-i="${n}" data-f="preco" value="${i.preco}"></label>
+      <label>Qtd<input type="number" inputmode="numeric" min="0" data-p="${pi}" data-i="${n}" data-f="qtd" value="${i.qtd || ''}"></label>
+      <label>Preço<input type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" data-p="${pi}" data-i="${n}" data-f="preco" value="${vBR(i.preco)}"></label>
       <b class="num">${brl(i.qtd * i.preco)}</b>
       <button class="x" data-rm="${pi}.${n}" aria-label="Tirar ${esc(i.nome || 'item')}">×</button></div>`).join('')}
     ${p.ent ? `<div class="itx"><span>Taxa de entrega (${esc(p.ent.bairro)})</span><b>${brl(+p.ent.taxa || 0)}</b></div>` : ''}
@@ -614,31 +618,34 @@ function renderPrev() {
     ${blocoPed(p, pi)}</div>`; }).join('')}
   ${!ed && pend.pedidos.length ? '<button class="gho mini" data-addp style="margin:4px 0 8px">+ Outro pedido</button>' : ''}
   ${pend.despesas.length ? `<table style="margin-top:8px"><thead><tr><th>Despesa</th><th class="num">Valor</th><th></th></tr></thead><tbody>
-  ${pend.despesas.map((d, n) => `<tr><td><input data-dt="${n}" list="dlTipos" value="${esc(d.tipo)}" aria-label="Categoria"><small class="mut" style="display:block">${esc(d.descricao)}${catList().some(c => nm(c) === nm(d.tipo)) ? '' : ' · <b>categoria nova</b>'}</small></td><td><input class="p" type="number" step="0.01" inputmode="decimal" data-d="${n}" value="${d.valor}" aria-label="Valor"></td><td><button class="x" data-rmd="${n}" aria-label="Tirar despesa">×</button></td></tr>`).join('')}
+  ${pend.despesas.map((d, n) => `<tr><td><input data-dt="${n}" list="dlTipos" value="${esc(d.tipo)}" aria-label="Categoria"><small class="mut" style="display:block">${esc(d.descricao)}${catList().some(c => nm(c) === nm(d.tipo)) ? '' : ' · <b>categoria nova</b>'}</small></td><td><input class="p" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" data-d="${n}" value="${vBR(d.valor)}" aria-label="Valor"></td><td><button class="x" data-rmd="${n}" aria-label="Tirar despesa">×</button></td></tr>`).join('')}
   </tbody></table>` : ''}
   <div class="row" style="margin-top:12px;justify-content:space-between">${pend.pedidos.length ? `<span>Vendas <span class="tot">${brl(tv)}</span>${varios ? ` <small class="mut">(${nP} pedido${nP === 1 ? '' : 's'})</small>` : ''}</span>` : ''}${td ? `<span>Despesas <b>${brl(td)}</b></span>` : ''}</div>
   ${temNovo ? '<p class="mut">Itens “novo” entram no cardápio com o preço que você colocar.</p>' : ''}
   <button class="svbt" id="salvar" style="margin-top:12px">${ed ? '✔ Salvar correção' : nP > 1 ? `✔ Salvar ${nP} pedidos` : '✔ Salvar lançamento'}</button>
   <div class="row" style="margin-top:8px;justify-content:center"><button class="gho" id="desc" style="flex:0 0 auto">${ed ? 'Cancelar correção' : 'Descartar'}</button></div>`;
 }
+$('#prev').addEventListener('input', e => { const t = e.target; if (!pend || t.dataset.f !== 'nome') return;
+  const m = menu.find(x => nm(x.nome) === nm(t.value)); if (!m) return;
+  const pr = $('#prev').querySelector(`[data-p="${t.dataset.p}"][data-i="${t.dataset.i}"][data-f="preco"]`); if (pr) pr.value = vBR(m.preco); });
 $('#prev').addEventListener('change', e => { const t = e.target; if (!pend) return;
   if (t.dataset.pdata !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(t.value)) pend.data = t.value;
   if (t.dataset.dt !== undefined) pend.despesas[+t.dataset.dt].tipo = fixCat(t.value.trim() || 'Outros');
-  if (t.dataset.d !== undefined) pend.despesas[+t.dataset.d].valor = +t.value || 0;
+  if (t.dataset.d !== undefined) pend.despesas[+t.dataset.d].valor = Math.max(0, numBR(t.value));
   if (t.dataset.i !== undefined) { const it = pend.pedidos[+t.dataset.p].itens[+t.dataset.i];
-    if (t.dataset.f === 'nome') { const v = t.value.trim(), m = menu.find(x => nm(x.nome) === nm(v));
+    if (t.dataset.f === 'nome') { const v = t.value.trim(), m = v ? menu.find(x => nm(x.nome) === nm(v)) || acharItem(v) : null;
       // escolheu do cardápio: pega nome e preço de lá; senão vira item novo
       if (m) Object.assign(it, { nome: m.nome, cat: m.cat || 'outro', preco: +m.preco || 0, novo: false }); else Object.assign(it, { nome: v, novo: true }); }
-    else it[t.dataset.f] = Math.max(0, +t.value || 0); }
+    else it[t.dataset.f] = Math.max(0, t.dataset.f === 'preco' ? numBR(t.value) : +t.value || 0); }
   const P = k => pend.pedidos[+t.dataset[k]];
   if (t.dataset.pr !== undefined) P('pr').rot = t.value.trim().slice(0, 40);
   if (t.dataset.pb !== undefined) { const p = P('pb'), b = acharBairro(t.value);
     p.ent = !t.value ? null : b ? { bairro: String(b.nome), taxa: +b.taxa || 0 } : { bairro: t.value, taxa: p.ent ? p.ent.taxa : 0 }; }
-  if (t.dataset.pt !== undefined && P('pt').ent) P('pt').ent.taxa = Math.max(0, +t.value || 0);
+  if (t.dataset.pt !== undefined && P('pt').ent) P('pt').ent.taxa = Math.max(0, numBR(t.value));
   if (t.dataset.pm !== undefined) { P('pm').moto = t.value; localStorage.setItem('bc-moto', t.value); }
   if (t.dataset.pe !== undefined) P('pe').end = t.value.trim().slice(0, 120);
   if (t.dataset.pg !== undefined) P('pg').pg = t.value;
-  if (t.dataset.pp !== undefined) P('pp').pagaCom = Math.max(0, +t.value || 0);
+  if (t.dataset.pp !== undefined) P('pp').pagaCom = Math.max(0, numBR(t.value));
   renderPrev(); });
 $('#prev').addEventListener('click', async e => { const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.fechaok !== undefined) { $('#prev').innerHTML = ''; ultimo = null; return; }
