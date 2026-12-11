@@ -62,6 +62,8 @@ body:not(.func) .so-func{display:none!important}
 .tdia[aria-pressed=true]{background:var(--mus);color:#24170f}
 .tdia input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 .busca{width:100%;margin:4px 0 8px}
+.mnch{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}.mnch button{min-height:34px;padding:4px 12px;border-radius:999px;background:#f3ece4;color:#24170f;font-weight:700}.mnch button[aria-pressed=true]{background:var(--mus)}
+.mnch small{opacity:.7;font-weight:600}
 .vw{display:flex;gap:4px;margin:0 0 14px;border-bottom:2px solid rgba(255,255,255,.3)}
 .vw a{color:#fff;text-decoration:none;font-weight:800;padding:10px 16px;min-height:44px;border-radius:10px 10px 0 0;opacity:.8}
 .vw a[aria-current=page]{background:var(--bg);color:var(--red);opacity:1}
@@ -384,7 +386,10 @@ th{font-size:13px;color:var(--mut);font-weight:600}
   <div style="display:grid;gap:16px;align-content:start">
     <div class="card mn so-dono"><h2>Cardápio e preços</h2>
       <p class="mut" style="margin-top:0">É daqui que sai o preço de cada item na soma. Ajuste à vontade.</p>
+      <input type="search" id="mnQ" class="busca" placeholder="🔎 Procurar item (ex.: bacon, coca, heineken)" aria-label="Procurar item do cardápio">
+      <div class="mnch" id="mnCh" role="group" aria-label="Filtrar por tipo"></div>
       <div class="scroll"><table><thead><tr><th>Item</th><th>Tipo</th><th>Preço</th><th>Custo</th><th></th></tr></thead><tbody id="menu"></tbody></table></div>
+      <p class="mut" id="mnNada" hidden>Nenhum item encontrado. Confira o nome ou escolha "Todos".</p>
       <p class="mut">Custo = quanto você gasta para fazer 1 unidade (pão, carne, queijo, embalagem…).</p>
       <div class="row salvabar"><button class="pri" id="mnSal" hidden>Salvar cardápio</button><button class="gho" id="mnDesf" hidden>Desfazer</button><span class="mut" id="mnMsg" role="status"></span></div>
       <div class="row"><button class="sec" id="addM" style="flex:0 0 auto">+ Novo item</button>

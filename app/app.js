@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v48'; // acompanhe o número do sw.js
+const VERSAO = 'v49'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -336,7 +336,25 @@ function render() {
     return cab + `<li><span><span class="hn"><span class="hr">${hora(h.ts)}</span>${esc(h.n)}</span>${h.rep ? '<span class="bx">repetido?</span>' : ''}<small>${h.sc ? '<b>' + esc(h.sc) + '</b> · ' : ''}${esc(h.t)}${h.x ? ' · ' + esc(h.x) : ''}${h.rep ? ' · igual a outro lançado neste dia: confira e apague se for repetido' : ''}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`; }).join('') : (q ? '<li class="mut">Nada encontrado neste período. Escolha "Este mês" ou outro dia para procurar mais longe.</li>' : '<li class="mut">Nada lançado ainda neste período.</li>');
 }
 
+// Filtro do cardápio: lupa + botões por tipo (cerveja e demais bebidas separadas pelo nome). Só esconde linhas, não apaga o que está sendo editado.
+let mnF = 'todos';
+const ehCerveja = n => /cervej|chopp?\b|heineken|brahma|skol|budweiser|amstel|stella|corona|original|itaipava|bohemia|long ?neck|spaten|eisenbahn/.test(nm(n));
+const MNF = { todos: ['Todos', () => true], ...Object.fromEntries(Object.entries(CATS).filter(([k]) => k !== 'bebida').map(([k, v]) => [k, [v, (c) => c === k]])),
+  bebida: ['Refrigerantes e outras bebidas', (c, n) => c === 'bebida' && !ehCerveja(n)], cerveja: ['Cervejas', (c, n) => c === 'bebida' && ehCerveja(n)] };
+function mnFiltra() {
+  const q = nm($('#mnQ').value || ''), [, f] = MNF[mnF] || MNF.todos; let vis = 0;
+  $('#menu').querySelectorAll('tr[data-id]').forEach(tr => { const n = tr.querySelector('[data-f=nome]').value, c = tr.querySelector('[data-f=cat]').value;
+    const ok = tr.classList.contains('sujo') || (f(c, n) && (!q || q.split(' ').every(w => nm(n).includes(w)))); tr.hidden = !ok; if (ok) vis++; });
+  $('#mnNada').hidden = !!vis || !menu.length;
+}
+function mnChips() {
+  const cont = k => k === 'todos' ? menu.length : menu.filter(m => MNF[k][1](m.cat || 'outro', m.nome)).length;
+  $('#mnCh').innerHTML = Object.keys(MNF).filter(k => k === 'todos' || cont(k)).map(k => `<button type="button" data-mf="${k}" aria-pressed="${k === mnF}">${esc(MNF[k][0])} <small>${cont(k)}</small></button>`).join('');
+}
+$('#mnCh').onclick = e => { const b = e.target.closest('[data-mf]'); if (!b) return; mnF = b.dataset.mf; mnChips(); mnFiltra(); };
+$('#mnQ').oninput = () => mnFiltra();
 function renderMenu() {
+  mnChips(); setTimeout(mnFiltra);
   if ($('#menu').contains(document.activeElement) || $('#menu').querySelector('tr.sujo')) return;
   $('#menu').innerHTML = menu.length ? menu.map(m => `<tr data-id="${esc(m.id)}"><td><input data-f="nome" value="${esc(m.nome)}" aria-label="Nome"></td>
     <td><select data-f="cat" aria-label="Tipo">${Object.entries(CATS).map(([k, v]) => `<option value="${k}"${m.cat === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td>
