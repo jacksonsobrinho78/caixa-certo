@@ -386,7 +386,7 @@ function local(t) {
 // Modo simples com vários pedidos: separa onde a pessoa disse "outro pedido", "pedido 2", "segundo pedido"…
 // e "pedido da Ingrid", "pedido do João", "pedido pra Ana" (o nome vira o cliente do pedido)
 function localPedidos(t) {
-  const partes = String(t).split(/\b(?:outro pedido|pr[oó]ximo pedido|(?:primeiro|segundo|terceiro|quarto|quinto|sexto) pedido|pedido (?:n[uú]mero )?(?:\d+|um|dois|tr[eê]s|quatro|cinco|seis)\b|pedido (?:d[aoe]|pr[oa]|para(?: [oa])?) ([a-zà-úç]+))[:,.]?/i);
+  const partes = String(t).split(/\b(?:outro pedido|pr[oó]ximo pedido|(?:primeiro|segundo|terceiro|quarto|quinto|sexto) pedido|pedido (?:n[uú]mero )?(?:\d+|um|dois|tr[eê]s|quatro|cinco|seis)\b|pedido (?:d[aoe]|pr[oa]|para(?: [oa])?) (mesa\s*\d+|[a-zà-úç]+))[:,.]?/i);
   const blocos = [];
   for (let i = 0; i < partes.length; i += 2) {
     const rot = i ? partes[i - 1] : '', texto = partes[i] || '';
@@ -397,6 +397,8 @@ function localPedidos(t) {
     const b = blk.texto;
     // bairro, forma de pagamento e "troco pra 50" saem do texto antes de procurar os itens
     let base = String(b).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    // "mesa 5 ..." = pedido da Mesa 5 (o número da mesa não é quantidade)
+    const mm = base.match(/\bmesa\s*(\d+)\b/); if (mm) { if (!blk.rot) blk.rot = 'Mesa ' + mm[1]; base = base.replace(/\b(?:(?:d|n)?a\s+)?mesa\s*\d+\b\s*[:,.-]?/, ' '); }
     const retira = /\b(?:retira\w*|balcao|vem buscar|vai buscar|veio buscar|veio pegar|vem pegar|vai pegar|busca aqui|buscar aqui|comer aqui|consumo no local|mesa \d+)\b/.test(nm(base));
     const qm = nm(base).match(/^(?:o |a )?([a-z]{3,})\s+(?:veio|vem|vai)\s+(?:buscar|pegar)\b/); if (qm && !blk.rot) blk.rot = qm[1][0].toUpperCase() + qm[1].slice(1);
     const achou = retira ? null : bairroNoTexto(nm(base));
@@ -529,6 +531,8 @@ $('#auto').addEventListener('change', () => localStorage.setItem('bc-auto', $('#
 // Devolve o motivo para NÃO salvar sozinho (ou '' se está tudo certo)
 function naoSeguro(p, viaIA) {
   if (p.editando) return 'é uma correção';
+  for (const x of p.pedidos) { if (!x.rot || x.ent) continue; const n = meNomeDe(x.rot);
+    if (meDe(meId(n))) return `a ${n} está aberta: escolha pôr na mesa ou salvar`; if (/^mesa\s*\d+$/i.test(n)) return `é da ${n}: escolha abrir a mesa ou salvar como venda paga`; }
   if (S && !viaIA) return 'a leitura inteligente não respondeu';
   for (let pi = 0; pi < p.pedidos.length; pi++) { const ped = p.pedidos[pi];
     for (const i of ped.itens) { if (i.novo) return `"${i.nome}" não está no cardápio`; if (!(+i.preco > 0)) return `"${i.nome}" está sem preço`; if (!(+i.qtd > 0) || +i.qtd > 30) return `a quantidade de "${i.nome}" ficou estranha`; }
@@ -633,6 +637,8 @@ function renderPrev() {
       <button class="x" data-rm="${pi}.${n}" aria-label="Tirar ${esc(i.nome || 'item')}">×</button></div>`).join('')}
     ${p.ent ? `<div class="itx"><span>Taxa de entrega (${esc(p.ent.bairro)})</span><b>${brl(+p.ent.taxa || 0)}</b></div>` : ''}
     <button class="gho mini" data-addi="${pi}" style="margin-top:8px">+ Adicionar item</button>
+    ${!ed && !p.ent ? (() => { const nmM = p.rot ? meNomeDe(p.rot) : '', ab = nmM && meDe(meId(nmM));
+      return `<div class="pmesa"><span>🍽 Consumo no local?</span><button class="sec mini" data-pmesa="${pi}">${ab ? 'Pôr na ' + esc(nmM) + ' (aberta)' : nmM ? 'Abrir ' + esc(nmM) : 'Abrir mesa'}</button>${ab ? `<button class="gho mini" data-pmesa="${pi}" data-fecha>Juntar e fechar a conta</button>` : ''}<small class="mut">Na mesa, o pedido fica aberto até fechar a conta. "Salvar" lá embaixo = venda já paga.</small></div>`; })() : ''}
     ${blocoPed(p, pi)}</div>`; }).join('')}
   ${!ed && pend.pedidos.length ? '<button class="gho mini" data-addp style="margin:4px 0 8px">+ Outro pedido</button>' : ''}
   ${pend.despesas.length ? `<table style="margin-top:8px"><thead><tr><th>Despesa</th><th class="num">Valor</th><th></th></tr></thead><tbody>
@@ -689,6 +695,7 @@ $('#prev').addEventListener('click', async e => { const t = e.target.closest('bu
   else if (t.dataset.rmp !== undefined) { pend.pedidos.splice(+t.dataset.rmp, 1);
     if (!pend.pedidos.length && !pend.despesas.length) { pend = null; msg('Pedido repetido tirado. Nada foi salvo.'); } renderPrev(); }
   else if (t.dataset.rmd !== undefined) { pend.despesas.splice(+t.dataset.rmd, 1); renderPrev(); }
+  else if (t.dataset.pmesa !== undefined) { await pedidoNaMesa(+t.dataset.pmesa, t.dataset.fecha !== undefined); return; }
   else if (t.dataset.addi !== undefined) { const pi = +t.dataset.addi; pend.pedidos[pi].itens.push(itemVazio()); renderPrev();
     $(`#prev [data-p="${pi}"][data-i="${pend.pedidos[pi].itens.length - 1}"][data-f="nome"]`).focus(); }
   else if (t.dataset.addp !== undefined) { pend.pedidos.push(novoPed({}, [itemVazio()])); renderPrev();
@@ -731,6 +738,25 @@ async function salvar(btn, auto) {
     return `<div class="okp"><span><b>${esc(nome)}</b> · ${brl(tP(p))}${tr != null ? `<small>${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta ' + brl(-tr)} (paga com ${brl(p.pagaCom)})</small>` : ''}</span>
       ${p.ent && p.vref && motoboys().length > 1 ? `<div class="mopc"><span>Quem levou?</span>${motoboys().map(m => `<button class="mini" data-mv="${esc(p.vref)}" data-mo="${esc(m.id)}" aria-pressed="${m.id === p.moto}">${esc(m.nome)}</button>`).join('')}</div>` : ''}</div>`; }).join('')}
     ${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
+}
+// Pedido da conferência vai para uma mesa (abre a mesa, ou soma na que já está aberta), em vez de virar venda
+async function pedidoNaMesa(pi, fechar) {
+  const p = pend && pend.pedidos[pi]; if (!p) return;
+  let nome = p.rot ? meNomeDe(p.rot) : ''; if (!nome) { nome = meNomeDe(prompt('Qual mesa? (número ou nome, ex.: 5, Balcão do poste)') || ''); if (!nome) return; }
+  const id = meId(nome), itens = p.itens.filter(i => +i.qtd > 0 && String(i.nome).trim()).map(i => Object.assign({ nome: i.nome, cat: i.cat || 'outro', qtd: +i.qtd, preco: +i.preco || 0 }, i.novo ? { novo: true } : {}));
+  if (!itens.length) { msg('Esse pedido está sem itens.'); return; }
+  msg('Mandando para a ' + nome + '…');
+  try {
+    await meAtualiza();
+    if (meDe(id)) await meMuda(id, o => { itens.forEach(i => { const j = o.itens.find(x => nm(x.nome) === nm(i.nome) && +x.preco === +i.preco); if (j) j.qtd = (+j.qtd || 0) + i.qtd; else o.itens.push(i); }); });
+    else await db.doc('mesas/' + id).set({ nome, itens, pagos: [], aberta: Date.now(), ts: Date.now(), por: QUEM });
+  } catch (e) { msg('Não consegui mandar para a mesa. Verifique a internet.'); return; }
+  pend.pedidos.splice(pi, 1); if (!pend.pedidos.length && !pend.despesas.length) { pend = null; $('#txt').value = ''; $('#thumb').hidden = true; }
+  renderPrev();
+  meSel = id; meFechando = !!fechar; meFR = null; meUlt = null;
+  if (fechar) { mostraAba('mesa'); renderMesas(); setTimeout(() => { const f = $('#meFecha'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 100); return; }
+  msg(`Anotado na ${nome} ✔ `); $('#msg').insertAdjacentHTML('beforeend', '<button class="gho mini" id="verMesa">Ver a mesa</button>');
+  $('#verMesa').onclick = () => { mostraAba('mesa'); meSel = id; renderMesas(); window.scrollTo({ top: 0 }); };
 }
 // Troca o motoboy de uma venda salva. O funcionário não pode alterar venda, então salva uma cópia e apaga a antiga (igual ao Corrigir).
 // Devolve a referência da venda (pode mudar), null se ela ainda não chegou na lista.
