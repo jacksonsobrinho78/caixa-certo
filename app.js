@@ -434,7 +434,7 @@ QUANTIDADES: o número ANTES do item é a quantidade. "2 x salada", "2x salada",
 "Fulano veio buscar", "vai buscar" = retirada (bairro null) e rotulo "Fulano". "pagou 50", "deu 50", "pagou com 50" em dinheiro = pagaCom 50.
 Despesas: categorias já usadas: ${catList().join(', ')}. Use a que servir; se nenhuma servir, crie uma categoria nova, curta e clara (ex.: "Embalagens", "Gás", "Manutenção"). O campo tipo é o NOME da categoria. Valores do motoboy NÃO entram aqui (são controlados numa aba própria): ignore-os.
 ${equipe.length ? 'Equipe paga por dia (se disser que a pessoa trabalhou, lance uma despesa tipo "Funcionário", descricao "Diária – Nome", valor da diária, a menos que diga outro valor): ' + equipe.map(p => p.nome + ' R$ ' + p.diaria).join('; ') + '.\n' : ''}Se a pessoa disse um dia ("ontem", "sábado"), devolva a data em AAAA-MM-DD, senão null.
-PEDIDOS: se a pessoa falou de pedidos, clientes, mesas ou entregas separados (ex.: "primeiro pedido… outro pedido…", "a mesa 2 pediu…", "pro João…"), devolva cada um como um item de "pedidos", na ordem em que foram ditos, com "rotulo" curto se ela deu um nome (ex.: "Mesa 2", "João", "iFood"), senão rotulo null. Se for uma lista única (o total do dia, um papel com tracinhos), devolva UM pedido só. Nunca junte nem some itens de pedidos diferentes. Inclua TODOS os itens citados, mesmo os que não estão no cardápio.
+PEDIDOS: se a pessoa falou de pedidos, clientes, mesas ou entregas separados (ex.: "primeiro pedido… outro pedido…", "a mesa 2 pediu…", "pro João…"), devolva cada um como um item de "pedidos", na ordem em que foram ditos, com "rotulo" curto se ela deu um nome (ex.: "Mesa 2", "João", "iFood"; "mesa 3" ou "m3" = rotulo "Mesa 3"), senão rotulo null. Se for uma lista única (o total do dia, um papel com tracinhos), devolva UM pedido só. Nunca junte nem some itens de pedidos diferentes. Inclua TODOS os itens citados, mesmo os que não estão no cardápio.
 Bairros de entrega cadastrados (nome | taxa): ${bairrosEnt().map(b => b.nome + ' | ' + (+b.taxa || 0)).join('; ') || '(nenhum)'}.
 ENTREGA: palavras como "entrega", "entregar", "levar", "manda pro", "no bairro", ou o nome de um bairro indicam que o pedido é de entrega. O nome do bairro e do cliente podem vir com erro de transcrição (ex.: "Magalhãs" = "Magalhães"). "pedido da Ingrid" = rotulo "Ingrid". Se disser só "fora" (fora da cidade) e houver um bairro "Fora" na lista, use "Fora", a menos que diga o nome de um lugar da lista.
 Em CADA pedido informe também: "bairro" = se for entrega, o bairro cadastrado mais parecido com o que foi dito (se não houver parecido, escreva como foi dito); null se for retirada/balcão ou não disse. "endereco" = rua/número/referência se foi dito, senão null. "pagamento" = "dinheiro", "pix", "debito", "credito", "cartao" (cartão sem dizer qual), "ifood" ou null. "pagaCom" = quanto o cliente vai dar em dinheiro (ex.: "troco pra 50", "vai pagar com 100", "vai dar uma nota de 50") em número, senão null. NÃO coloque a taxa de entrega nem o troco como itens: o app soma a taxa pela tabela de bairros e calcula o troco.
@@ -520,13 +520,28 @@ async function processar(t, img) {
   const dd = /^\d{4}-\d{2}-\d{2}$/.test(r.data || '') ? r.data : ($('#dt').value || hoje());
   const aviso = viaIA ? '' : S ? `A leitura inteligente não respondeu${ERR_IA[ultErr] ? ' (' + ERR_IA[ultErr] + ')' : ''}. Usei o modo simples, que erra mais com fala corrida e vários pedidos: confira item por item.`
     : 'Demonstração: aqui a leitura é a simples, sem IA. Confira item por item.';
+  // Só "mesa 1 pagou no pix" / "fechar a mesa 1" (sem itens): fecha a mesa, ou abre o fechamento dela
+  if (!pedidos.length && !ds2.length) { const n = nm(t), ab = meAbertas();
+    const mz = n.match(/\bmesa\s*(\d+)\b/), alvo = mz ? meDe(meId('Mesa ' + mz[1])) : ab.find(m => n.includes(nm(m.nome)));
+    if (alvo && /\b(pag|pago|paga|fecha|fechar|fechou|pix|debito|credito|cartao|dinheiro|acert)/.test(n)) {
+      const fm = meForma(n), pc = n.match(/(?:pag\w*|deu|nota de)\s*(?:com\s*)?(\d+(?:[.,]\d+)?)/);
+      $('#txt').value = ''; $('#thumb').hidden = true; pend = null; renderPrev();
+      if (!fm) { meSel = alvo.id; meFechando = true; meFR = null; mostraAba('mesa'); renderMesas(); msg(''); return; }
+      mostraNotaMesa(await pedidoMesaAuto({ rot: alvo.nome, itens: [], pg: fm, pagaCom: pc ? numBR(pc[1]) : null }) + ' <button class="gho mini" id="verMesas">Ver mesas</button>', true); return; } }
   if (!pedidos.length && !ds2.length) { pend = null; renderPrev(); msg('Não encontrei itens. Tente: "vendi 10 x-burguer e 5 refrigerante lata".'); return; }
   pend = { data: dd, texto: t, pedidos, despesas: ds2, aviso, editando: null };
+  // Pedido de mesa ("mesa 1 ...") vai direto para a mesa: sem pagamento fica aberta; com pagamento (pix, débito…) a mesa fecha
+  let notaMesa = '';
+  const deMesa = autoOn() ? pend.pedidos.filter(ehMesa) : [];
+  if (deMesa.length) { const res = []; for (const p of deMesa) res.push(await pedidoMesaAuto(p));
+    pend.pedidos = pend.pedidos.filter(p => !deMesa.includes(p));
+    notaMesa = res.join(' · ') + ' <button class="gho mini" id="verMesas">Ver mesas</button>';
+    if (!pend.pedidos.length && !pend.despesas.length) { pend = null; renderPrev(); $('#txt').value = ''; $('#thumb').hidden = true; mostraNotaMesa(notaMesa, true); return; } }
   // Tudo certo (itens do cardápio com preço, sem repetição, bairro da tabela)? Salva sozinho e deixa desfazer.
   const porque = autoOn() ? (img ? 'veio de foto: confira e acrescente o que faltar' : naoSeguro(pend, viaIA)) : null;
-  if (autoOn() && !porque) { await salvar(null, true); return; }
+  if (autoOn() && !porque) { await salvar(null, true); mostraNotaMesa(notaMesa); return; }
   pend.motivo = porque || '';
-  msg(''); renderPrev();
+  msg(''); renderPrev(); mostraNotaMesa(notaMesa);
   // Mostra a conferência na tela (no celular ela ficava escondida mais abaixo)
   $('#prev').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -745,6 +760,31 @@ async function salvar(btn, auto) {
     return `<div class="okp"><span><b>${esc(nome)}</b> · ${brl(tP(p))}${tr != null ? `<small>${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta ' + brl(-tr)} (paga com ${brl(p.pagaCom)})</small>` : ''}</span>
       ${p.ent && p.vref && motoboys().length > 1 ? `<div class="mopc"><span>Quem levou?</span>${motoboys().map(m => `<button class="mini" data-mv="${esc(p.vref)}" data-mo="${esc(m.id)}" aria-pressed="${m.id === p.moto}">${esc(m.nome)}</button>`).join('')}</div>` : ''}</div>`; }).join('')}
     ${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
+}
+const ehMesa = p => !p.ent && !!p.rot && (/^mesa\s*\d+$/i.test(meNomeDe(p.rot)) || !!meDe(meId(meNomeDe(p.rot))));
+function mostraNotaMesa(nota, sozinha) { if (!nota) return; if (sozinha) msg('');
+  $('#msg').insertAdjacentHTML('beforeend', (sozinha ? '' : ' ') + nota);
+  const b = $('#verMesas'); if (b) b.onclick = () => { meSel = null; mostraAba('mesa'); renderMesas(); window.scrollTo({ top: 0 }); }; }
+// Manda o pedido para a mesa sem perguntar. Se veio a forma de pagamento, já fecha a conta.
+async function pedidoMesaAuto(p) {
+  const nome = meNomeDe(p.rot), id = meId(nome);
+  const itens = p.itens.filter(i => +i.qtd > 0 && String(i.nome).trim()).map(i => Object.assign({ nome: i.nome, cat: i.cat || 'outro', qtd: +i.qtd, preco: +i.preco || 0 }, i.novo ? { novo: true } : {}));
+  try {
+    await meAtualiza();
+    if (itens.length) {
+      if (meDe(id)) await meMuda(id, o => { itens.forEach(i => { const j = o.itens.find(x => nm(x.nome) === nm(i.nome) && +x.preco === +i.preco); if (j) j.qtd = (+j.qtd || 0) + i.qtd; else o.itens.push(i); }); });
+      else { await db.doc('mesas/' + id).set({ nome, itens, pagos: [], aberta: Date.now(), ts: Date.now(), por: QUEM }); await meAtualiza(); }
+    }
+    const m = meDe(id); if (!m) return esc(nome) + ': não está aberta';
+    const anot = itens.length ? 'anotado ' + itens.map(i => i.qtd + ' ' + i.nome).join(', ') : '';
+    if (!p.pg) return `<b>${esc(nome)}</b>: ${esc(anot)} (fica aberta, total ${brl(meTotal(m))}) ✔`;
+    const semP = (m.itens || []).filter(i => !(+i.preco > 0));
+    if (semP.length) return `<b>${esc(nome)}</b>: ${esc(anot)}. Para fechar, ponha o preço de ${esc(semP.map(i => i.nome).join(', '))} na aba Mesas.`;
+    if (p.pg === 'dinheiro' && +p.pagaCom > 0) await meMuda(id, o => { o.pagos.push({ valor: +p.pagaCom, forma: 'dinheiro', ts: Date.now(), por: QUEM }); });
+    const tot = meTotal(meDe(id)), tr = p.pg === 'dinheiro' && +p.pagaCom > tot ? +p.pagaCom - tot : 0;
+    meSel = id; meFR = p.pg; await meFecharConta();
+    return `<b>${esc(nome)}</b> fechada: ${brl(tot)} no ${esc(FORMAS[p.pg] || p.pg)}${tr ? ' · troco <b>' + brl(tr) + '</b>' : ''} ✔ Entrou nas vendas.`;
+  } catch (e) { return esc(nome) + ': não consegui salvar. Verifique a internet.'; }
 }
 // Pedido da conferência vai para uma mesa (abre a mesa, ou soma na que já está aberta), em vez de virar venda
 async function pedidoNaMesa(pi, fechar) {
