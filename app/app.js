@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v47'; // acompanhe o número do sw.js
+const VERSAO = 'v48'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -272,7 +272,10 @@ function range() {
   else { a = ds(new Date(n.getFullYear(), n.getMonth() - 1, 1)); b = ds(new Date(n.getFullYear(), n.getMonth(), 0)); }
   return [a, b];
 }
-const sumV = v => (v.itens || []).reduce((s, i) => s + (+i.qtd || 0) * (+i.preco || 0), 0);
+// Lanche sem cobrança (troca com outra lanchonete ou lanche de funcionário): conta como feito, mas não entra nas vendas nem no caixa
+const SC = { troca: 'Troca', funcionario: 'Funcionário' };
+const valCard = v => (v.itens || []).reduce((s, i) => s + (+i.qtd || 0) * (+i.preco || 0), 0);
+const sumV = v => SC[v.sc] ? 0 : valCard(v);
 
 function render() {
   const [a, b] = range(), inR = x => String(x.data) >= a && String(x.data) <= b;
@@ -281,7 +284,7 @@ function render() {
   const tax = fechs.filter(inR).reduce((s, f) => s + taxaDe(f), 0);
   const fat = V.reduce((s, v) => s + sumV(v), 0), gas = D.reduce((s, d) => s + (+d.valor || 0), 0) + mot + tax, luc = fat - gas;
   const byC = {}, byP = {}; let itens = 0;
-  V.forEach(v => (v.itens || []).forEach(i => { const q = +i.qtd || 0, t = q * (+i.preco || 0), c = CATS[i.cat] ? i.cat : 'outro', k = String(i.nome || '?'); itens += q;
+  V.forEach(v => (v.itens || []).forEach(i => { const q = +i.qtd || 0, t = SC[v.sc] ? 0 : q * (+i.preco || 0), c = CATS[i.cat] ? i.cat : 'outro', k = String(i.nome || '?'); itens += q;
     (byC[c] = byC[c] || { q: 0, t: 0 }).q += q; byC[c].t += t; (byP[k] = byP[k] || { q: 0, t: 0 }).q += q; byP[k].t += t; }));
   $('#kpis').innerHTML = !DONO ? `<div class="k"><span class="mut">Vendas</span><b>${brl(fat)}</b></div>
     <div class="k"><span class="mut">Itens vendidos</span><b>${itens.toLocaleString('pt-BR')}</b></div>` : `<div class="k"><span class="mut">Vendas</span><b>${brl(fat)}</b></div>
@@ -321,14 +324,16 @@ function render() {
   const qr = String($('#busca').value || '').trim().replace(/^r\$\s*/i, ''), q = nm(qr), qv = /,/.test(qr) ? qr.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(qr) ? qr.replace(/\./g, '') : qr, achaH = h => !q || nm(h.n + ' ' + h.t + ' ' + (h.x || '')).includes(q) || (/^\d+(\.\d+)?$/.test(qv) && Math.abs(Math.abs(h.val) - +qv) < 0.005);
   const pgV = v => Object.entries(v.pagamento || {}).filter(([, x]) => +x > 0).map(([k]) => PAGN[k] || k).join(' + ');
   const H = [...V.map(v => ({ k: 'vendas', id: v.id, rep: rep2.has(v.id), data: v.data, ts: +v.ts || 0, n: nomeV(v),
-      t: (v.itens || []).filter(i => !ehTaxa(i.nome)).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), x: [v.bairro && (v.rot || v.mesa) ? v.bairro : '', (v.tipo === 'entrega' || v.bairro) && motoboys().length > 1 ? '🛵 ' + motoDe(v.moto || 'm1').nome : '', pgV(v)].filter(Boolean).join(' · '), val: sumV(v) })),
+      t: (v.itens || []).filter(i => !ehTaxa(i.nome)).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), x: [v.bairro && (v.rot || v.mesa) ? v.bairro : '', (v.tipo === 'entrega' || v.bairro) && motoboys().length > 1 ? '🛵 ' + motoDe(v.moto || 'm1').nome : '', pgV(v)].filter(Boolean).join(' · '), val: sumV(v), sc: SC[v.sc] ? SC[v.sc] + ' · sem cobrança (cardápio ' + brl(valCard(v)) + ')' : '' })),
     ...D.map(x => ({ k: 'despesas', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Despesa', t: fixCat(x.tipo) + (x.descricao ? ' – ' + x.descricao : ''), val: -(+x.valor || 0) })),
     ...M.map(x => ({ k: 'motodias', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Motoboy do dia', t: 'diária, iFood e entregas', val: -mTot(x) }))]
     .filter(h => (DONO || h.k === 'vendas') && achaH(h)).sort((x, y) => String(y.data).localeCompare(String(x.data)) || y.ts - x.ts).slice(0, 300);
-  $('#histR').innerHTML = V.length ? `<p class="mut" style="margin:0">${V.length} venda${V.length > 1 ? 's' : ''}${DONO ? ' · total ' + brl(fat) : ''}</p>` : '';
+  const VS = V.filter(v => SC[v.sc]), nSC = k => VS.filter(v => v.sc === k).reduce((s, v) => s + (v.itens || []).reduce((t, i) => t + (ehTaxa(i.nome) ? 0 : +i.qtd || 0), 0), 0);
+  const scTx = VS.length ? ' · sem cobrança: ' + Object.keys(SC).filter(k => nSC(k)).map(k => nSC(k) + ' ite' + (nSC(k) > 1 ? 'ns' : 'm') + ' de ' + SC[k].toLowerCase()).join(', ') + (DONO ? ' (cardápio ' + brl(VS.reduce((s, v) => s + valCard(v), 0)) + ')' : '') : '';
+  $('#histR').innerHTML = V.length ? `<p class="mut" style="margin:0">${V.length - VS.length} venda${V.length - VS.length === 1 ? '' : 's'}${DONO ? ' · total ' + brl(fat) : ''}${scTx}</p>` : '';
   let dia0 = '';
   $('#hist').innerHTML = H.length ? H.map(h => { const cab = h.data !== dia0 && (dia0 = h.data) ? `<li class="hd">${br(h.data)}</li>` : '';
-    return cab + `<li><span><span class="hn"><span class="hr">${hora(h.ts)}</span>${esc(h.n)}</span>${h.rep ? '<span class="bx">repetido?</span>' : ''}<small>${esc(h.t)}${h.x ? ' · ' + esc(h.x) : ''}${h.rep ? ' · igual a outro lançado neste dia: confira e apague se for repetido' : ''}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`; }).join('') : (q ? '<li class="mut">Nada encontrado neste período. Escolha "Este mês" ou outro dia para procurar mais longe.</li>' : '<li class="mut">Nada lançado ainda neste período.</li>');
+    return cab + `<li><span><span class="hn"><span class="hr">${hora(h.ts)}</span>${esc(h.n)}</span>${h.rep ? '<span class="bx">repetido?</span>' : ''}<small>${h.sc ? '<b>' + esc(h.sc) + '</b> · ' : ''}${esc(h.t)}${h.x ? ' · ' + esc(h.x) : ''}${h.rep ? ' · igual a outro lançado neste dia: confira e apague se for repetido' : ''}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`; }).join('') : (q ? '<li class="mut">Nada encontrado neste período. Escolha "Este mês" ou outro dia para procurar mais longe.</li>' : '<li class="mut">Nada lançado ainda neste período.</li>');
 }
 
 function renderMenu() {
@@ -463,7 +468,7 @@ function localPedidos(t) {
     }
     const pc = base.match(/(?:troco\s*(?:pra|para|de)|pag(?:a|ar|ou|aram)\s*(?:com)?|deu|vai\s*(?:dar|pagar)\s*(?:com)?|nota\s*de)\s*(?:r\$\s*)?(\d+(?:[.,]\d+)?)(?:\s*(?:reais|real|conto|pila))?/);
     if (pc) base = base.replace(pc[0], ' ');
-    const pg = /\bpix\b/.test(base) ? 'pix' : /debito/.test(base) ? 'debito' : /credito/.test(base) ? 'credito' : /cartao/.test(base) ? 'cartao' : /dinheiro|troco/.test(base) || pc ? 'dinheiro' : null;
+    const pg = /\btroca\b|\btrocamos\b|\btrocado\b/.test(base) ? 'troca' : /funcionari|\bequipe\b|\bpros meninos\b|\bpras meninas\b/.test(base) ? 'funcionario' : /\bpix\b/.test(base) ? 'pix' : /debito/.test(base) ? 'debito' : /credito/.test(base) ? 'credito' : /cartao/.test(base) ? 'cartao' : /dinheiro|troco/.test(base) || pc ? 'dinheiro' : null;
     const r = local(base);
     if (r.vendas.length) pedidos.push({ itens: r.vendas, rotulo: blk.rot, bairro: bai, pagamento: pg, pagaCom: pc ? parseFloat(pc[1].replace(',', '.')) : null });
     despesas.push(...r.despesas); });
@@ -617,7 +622,7 @@ function naoSeguro(p, viaIA) {
 }
 let ultimo = null; // o que acabou de ser salvo, para o Desfazer
 // ---------- entrega, pagamento e troco de cada pedido ----------
-const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', cartao: 'Cartão', ifood: 'iFood' };
+const FORMAS = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito', cartao: 'Cartão', ifood: 'iFood', troca: '🔄 Troca (sem cobrança)', funcionario: '🍔 Funcionário (sem cobrança)' };
 const ehTaxa = n => /taxa\s*(?:de\s*)?entrega|^entrega$|^taxa$/.test(nm(n));
 // Bairro parecido: aceita pequenos erros do reconhecimento de voz ("magalhãs", "magalaes" = Magalhães)
 const lev = (a, b) => { if (!a.length || !b.length) return a.length || b.length; let p = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -669,7 +674,7 @@ function blocoPed(p, pi) {
       <label>Endereço<input data-pe="${pi}" value="${esc(p.end)}" placeholder="opcional"></label></div>` : ''}
     ${p.ent && motoboys().length > 1 ? `<div class="pr2"><label>Motoboy<select data-pm="${pi}">${motoboys().map(m => `<option value="${esc(m.id)}"${m.id === p.moto ? ' selected' : ''}>${esc(m.nome)}</option>`).join('')}</select></label><span></span></div>` : ''}
     <div class="pr2"><label>Pagamento<select data-pg="${pi}"><option value="">—</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}"${p.pg === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-      ${p.pg === 'dinheiro' ? `<label>Cliente paga com (R$)<input type="text" inputmode="decimal" autocomplete="off" data-pp="${pi}" value="${vBR(p.pagaCom)}" placeholder="ex.: 50"></label>` : '<span></span>'}</div>
+      ${p.pg === 'dinheiro' ? `<label>Cliente paga com (R$)<input type="text" inputmode="decimal" autocomplete="off" data-pp="${pi}" value="${vBR(p.pagaCom)}" placeholder="ex.: 50"></label>` : SC[p.pg] ? '<small class="mut" style="align-self:center">Sem cobrança: fica registrado o que foi feito, mas não entra nas vendas nem no caixa.</small>' : '<span></span>'}</div>
     ${tr != null ? `<p class="troco${tr < 0 ? ' neg' : ''}">${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta <b>' + brl(-tr) + '</b>: o valor dado é menor que o total'}</p>` : ''}
   </div>`;
 }
@@ -798,7 +803,7 @@ async function salvar(btn, auto) {
         .concat(p.ent && +p.ent.taxa > 0 ? [{ nome: `Taxa de entrega (${p.ent.bairro})`, cat: 'outro', qtd: 1, preco: +p.ent.taxa }] : []);
       const r1 = await db.collection('vendas').add(Object.assign({ data: pend.data, texto: String(pend.texto || '').slice(0, 2000), ts, itens, total },
         p.rot ? { rot: p.rot, mesa: p.rot } : {}, p.ent ? { tipo: 'entrega', bairro: p.ent.bairro, moto: p.moto } : {}, p.end ? { endereco: p.end } : {},
-        p.pg ? { pagamento: { [p.pg]: total } } : {}, tr != null ? { pagaCom: p.pagaCom, troco: tr } : {})); if (r1 && r1.id) { ids.push('vendas/' + r1.id); p.vref = 'vendas/' + r1.id; } }
+        SC[p.pg] ? { sc: p.pg, total: 0, valorCardapio: total, pagamento: {} } : p.pg ? { pagamento: { [p.pg]: total } } : {}, tr != null ? { pagaCom: p.pagaCom, troco: tr } : {})); if (r1 && r1.id) { ids.push('vendas/' + r1.id); p.vref = 'vendas/' + r1.id; } }
     for (const d of ds) { const r2 = await db.collection('despesas').add({ data: pend.data, tipo: d.tipo, descricao: d.descricao, valor: d.valor, ts }); if (r2 && r2.id) ids.push('despesas/' + r2.id); }
     const novos = new Map(); peds.forEach(p => p.itens.forEach(i => { if (i.novo && i.preco > 0 && !/^pedido\b/i.test(String(i.nome).trim()) && !menu.some(m => nm(m.nome) === nm(i.nome))) novos.set(nm(i.nome), i); }));
     for (const i of novos.values()) await db.collection('cardapio').add({ nome: i.nome, cat: i.cat, preco: i.preco });
@@ -878,7 +883,7 @@ function abrirEd(ref) {
   const [k, id] = ref.split('/');
   if (k === 'vendas') { const v = vendas.find(x => x.id === id); if (!v) return false;
     const its = (v.itens || []).map(i => ({ nome: i.nome, cat: i.cat || 'outro', qtd: +i.qtd || 0, preco: +i.preco || 0, novo: false }));
-    const p = novoPed({ rotulo: v.rot || v.mesa || '', bairro: v.bairro || '', endereco: v.endereco || '', pagamento: Object.keys(v.pagamento || {}).find(x => +v.pagamento[x] > 0), pagaCom: v.pagaCom, moto: v.moto }, its);
+    const p = novoPed({ rotulo: v.rot || v.mesa || '', bairro: v.bairro || '', endereco: v.endereco || '', pagamento: SC[v.sc] ? v.sc : Object.keys(v.pagamento || {}).find(x => +v.pagamento[x] > 0), pagaCom: v.pagaCom, moto: v.moto }, its);
     // a taxa guardada na venda vale mais que a da tabela (a tabela pode ter mudado depois)
     const tx = its.find(i => ehTaxa(i.nome)); if (p.ent && tx) p.ent.taxa = +tx.preco || 0;
     pend = { data: v.data, texto: v.texto || '', pedidos: [p], despesas: [], aviso: '', editando: { k, id, ts: v.ts } }; }
