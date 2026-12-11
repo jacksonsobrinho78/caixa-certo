@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json({ erro: "pedido" }, 400); }
   const prompt = typeof body.prompt === "string" ? body.prompt : "";
   const imagem = typeof body.imagem === "string" ? body.imagem : null;
-  if (!prompt || prompt.length > 15000) return json({ erro: "pedido" }, 400);
+  if (!prompt || prompt.length > 40000) return json({ erro: "pedido" }, 400); // cardápio grande + regras passam de 15 mil letras
   if (imagem && imagem.length > 4_000_000) return json({ erro: "foto_grande" }, 413);
 
   // 3. Limite do dia (controla o custo)
