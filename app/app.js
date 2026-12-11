@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v46'; // acompanhe o número do sw.js
+const VERSAO = 'v47'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -135,6 +135,9 @@ async function abrirLoja() {
   const { data: us } = await sb.auth.getUser(), quem = String(us && us.user && us.user.email || '').split('@')[0];
   const suporte = {
     relatar: o => sb.functions.invoke('ler', { body: { relato: o } }).catch(() => {}),
+    // Sugestão ou pedido de ajuda: vai para o suporte (tabela erros_leitura, código "sugestao")
+    sugerir: async o => { const { error } = await sb.functions.invoke('ler', { body: { relato: Object.assign({ codigo: 'sugestao' }, o) } }); if (error) throw error; },
+    sugestoes: async () => { const { data } = await sb.from('erros_leitura').select('*').eq('codigo', 'sugestao').gte('quando', new Date(Date.now() - 90 * 864e5).toISOString()).order('quando', { ascending: false }).limit(100); return data || []; },
     souAdmin: async () => { const { data } = await sb.from('admins').select('user_id').limit(1); return !!(data && data.length); },
     erros: async () => { const { data, error } = await sb.from('erros_leitura').select('*').gte('quando', new Date(Date.now() - 7 * 864e5).toISOString()).order('quando', { ascending: false }).limit(200); if (error) throw error; return data || []; }
   };
@@ -172,12 +175,16 @@ if (ctx.aviso) { const f = $('#faixa'); f.hidden = false; f.textContent = ctx.av
 // Suporte (só para quem está na tabela admins): aviso das falhas de leitura de todas as lojas
 const COD_ERR = { pedido: 'pedido recusado (grande demais)', foto_grande: 'foto grande demais', limite: 'limite do dia acabou', ia: 'IA fora do ar', ocupado: 'IA ocupada',
   recusado: 'IA recusou', resposta_cortada: 'resposta cortada', bloqueada: 'conta pausada', sem_loja: 'usuário sem loja', foto_celular: 'celular não abriu a foto',
-  app_json: 'resposta da IA estranha', app_ia: 'sem resposta (internet?)', cardapio_agrupado: 'cardápio grande (agrupado)', cardapio_parecidos: 'cardápio grande (só parecidos)', cardapio_cortado: 'cardápio cortado!' };
+  app_json: 'resposta da IA estranha', app_ia: 'sem resposta (internet?)', cardapio_agrupado: 'cardápio grande (agrupado)', cardapio_parecidos: 'cardápio grande (só parecidos)', cardapio_cortado: 'cardápio cortado!', sugestao: '💬 sugestão' };
 async function suporteErros() {
   if (!ctx.suporte || !DONO) return;
   try { if (!(await ctx.suporte.souAdmin())) return;
-    const es = await ctx.suporte.erros(), dia = es.filter(e => Date.now() - new Date(e.quando) < 864e5);
+    const es = (await ctx.suporte.erros()).filter(e => e.codigo !== 'sugestao'), dia = es.filter(e => Date.now() - new Date(e.quando) < 864e5);
     const graves = dia.filter(e => !/^cardapio_(agrupado|parecidos)$/.test(e.codigo));
+    const sg = await ctx.suporte.sugestoes().catch(() => []), sgNovas = sg.filter(e => Date.now() - new Date(e.quando) < 7 * 864e5).length;
+    if (sg.length) { const ds = document.createElement('details'); ds.className = 'suporte';
+      ds.innerHTML = `<summary>💬 ${sgNovas} sugest${sgNovas === 1 ? 'ão' : 'ões'} nos últimos 7 dias · ${sg.length} em 90 dias (suporte)</summary><ul>${sg.map(e => `<li><b>${new Date(e.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</b> · ${esc(e.loja_nome || '?')} (${esc(e.usuario || '')}${e.papel ? ', ' + esc(e.papel) : ''})<br>${esc(e.detalhe || '')}</li>`).join('')}</ul>`;
+      $('#faixa').after(ds); }
     if (!es.length) return;
     const linha = e => `<li><b>${new Date(e.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</b> · ${esc(e.loja_nome || '?')} (${esc(e.usuario || '')}) · ${esc(COD_ERR[e.codigo] || e.codigo)}${e.imagem ? ' · foto' : ''}${e.tamanho ? ' · ' + e.tamanho + ' letras' : ''}${e.detalhe ? '<br><small>' + esc(e.detalhe) + '</small>' : ''}</li>`;
     const d = document.createElement('details'); d.className = 'suporte' + (graves.length ? ' ruim' : '');
@@ -186,6 +193,16 @@ async function suporteErros() {
   } catch (e) { console.warn('suporte', e); }
 }
 setTimeout(suporteErros, 1500);
+// Sugestões e ajuda: qualquer pessoa da loja (dono ou funcionário) escreve e manda para o suporte
+$('#sugB').onclick = () => { $('#sugMsg').textContent = ''; $('#sugD').showModal(); $('#sugT').focus(); };
+$('#sugX').onclick = () => $('#sugD').close();
+$('#sugE').onclick = async () => { const t = $('#sugT').value.trim(), tipo = $('#sugD').querySelector('input[name=sugTp]:checked').value;
+  if (t.length < 5) { $('#sugMsg').textContent = 'Escreva um pouco mais, para a gente entender.'; return; }
+  if (!ctx.suporte || !ctx.suporte.sugerir) { $('#sugMsg').textContent = 'Na demonstração não dá para enviar. Na sua conta funciona.'; return; }
+  $('#sugE').disabled = true; $('#sugMsg').textContent = 'Enviando…';
+  try { await ctx.suporte.sugerir({ detalhe: '[' + tipo + '] ' + t, versao: VERSAO, papel: ctx.papel }); $('#sugT').value = ''; $('#sugMsg').textContent = 'Recebemos ✔ Obrigado! Vamos olhar com carinho.'; setTimeout(() => $('#sugD').open && $('#sugD').close(), 2500); }
+  catch (e) { $('#sugMsg').innerHTML = 'Não consegui enviar. Verifique a internet ou mande por e-mail: <a href="mailto:bateucaixa@gmail.com">bateucaixa@gmail.com</a>'; }
+  $('#sugE').disabled = false; };
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const brl = n => (+n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -295,7 +312,9 @@ function render() {
       <td class="num">${v.q || ''}</td><td class="num">${l == null ? '—' : brl(l)}</td></tr>`; }).join('');
   $('#mgRes').textContent = (comC.length ? `Lucro bruto dos produtos no período: ${brl(lb)}${rc ? ' (margem média ' + Math.round(lb / rc * 100) + '%)' : ''}. ` : '') +
     (menu.length - comC.length ? `${menu.length - comC.length} item(ns) ainda sem custo — preencha no cardápio.` : '');
-  const rep2 = new Set(V.filter(v => sigV(v) && V.some(w => w.id !== v.id && w.data === v.data && sigV(w) === sigV(v) && (+w.ts || 0) <= (+v.ts || 0) && (+v.ts || 0) - (+w.ts || 0) < 20 * 60000 && !(w.ts === v.ts && w.id > v.id))).map(v => v.id));
+  const antes = (w, v) => (+w.ts || 0) <= (+v.ts || 0) && !(w.ts === v.ts && w.id > v.id);
+  const rep2 = new Set(V.filter(v => { const n = numP(v.rot || v.mesa), s = sigV(v), comNome = !!nm(v.rot || v.mesa);
+    return V.some(w => w.id !== v.id && w.data === v.data && antes(w, v) && ((n && numP(w.rot || w.mesa) === n) || (s && sigV(w) === s && (comNome || (+v.ts || 0) - (+w.ts || 0) < 20 * 60000)))); }).map(v => v.id));
   // Lista de vendas: nome do cliente e horário, a mais nova em cima, separada por dia
   const hora = t => t ? new Date(+t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
   const nomeV = v => v.rot || v.mesa || (v.tipo === 'entrega' || v.bairro ? 'Entrega ' + (v.bairro || '') : 'Balcão');
@@ -309,7 +328,7 @@ function render() {
   $('#histR').innerHTML = V.length ? `<p class="mut" style="margin:0">${V.length} venda${V.length > 1 ? 's' : ''}${DONO ? ' · total ' + brl(fat) : ''}</p>` : '';
   let dia0 = '';
   $('#hist').innerHTML = H.length ? H.map(h => { const cab = h.data !== dia0 && (dia0 = h.data) ? `<li class="hd">${br(h.data)}</li>` : '';
-    return cab + `<li><span><span class="hn"><span class="hr">${hora(h.ts)}</span>${esc(h.n)}</span>${h.rep ? '<span class="bx">repetido?</span>' : ''}<small>${esc(h.t)}${h.x ? ' · ' + esc(h.x) : ''}${h.rep ? ' · igual a outro lançado pouco antes: confira e apague se for repetido' : ''}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`; }).join('') : (q ? '<li class="mut">Nada encontrado neste período. Escolha "Este mês" ou outro dia para procurar mais longe.</li>' : '<li class="mut">Nada lançado ainda neste período.</li>');
+    return cab + `<li><span><span class="hn"><span class="hr">${hora(h.ts)}</span>${esc(h.n)}</span>${h.rep ? '<span class="bx">repetido?</span>' : ''}<small>${esc(h.t)}${h.x ? ' · ' + esc(h.x) : ''}${h.rep ? ' · igual a outro lançado neste dia: confira e apague se for repetido' : ''}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`; }).join('') : (q ? '<li class="mut">Nada encontrado neste período. Escolha "Este mês" ou outro dia para procurar mais longe.</li>' : '<li class="mut">Nada lançado ainda neste período.</li>');
 }
 
 function renderMenu() {
@@ -659,13 +678,21 @@ function blocoPed(p, pi) {
 const hhmm = ts => ts ? new Date(+ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
 const sigItens = its => (its || []).filter(i => +i.qtd > 0 && String(i.nome || '').trim()).map(i => nm(i.nome) + 'x' + (+i.qtd)).sort().join(',');
 const sigV = v => sigItens(v.itens) ? nm(v.mesa || v.rot || '') + '|' + sigItens(v.itens) : '';
+// Número do pedido no nome (ex.: "#1234", "Pedido 1234", "Ped. 87"): o mesmo número no mesmo dia é repetido, a qualquer hora
+const numP = s => { const m = String(s || '').match(/#\s*(\d{2,})|\b(?:pedido|ped|n[º°o]?)\.?\s*(\d{2,})|\b(\d{4,})\b/i); return m ? (m[1] || m[2] || m[3]).replace(/^0+(?=\d)/, '') : ''; };
 const sigP = p => { const it = sigItens(p.itens.concat(p.ent && +p.ent.taxa > 0 ? [{ nome: `Taxa de entrega (${p.ent.bairro})`, qtd: 1 }] : []));
   return it && sigItens(p.itens) ? nm(p.rot) + '|' + it : ''; };
 function repetidoDe(p, pi) {
   const sg = sigP(p); if (!sg) return '';
-  const ed = pend.editando, v = vendas.find(v => v.data === pend.data && !(ed && v.id === ed.id) && Date.now() - (+v.ts || 0) < 40 * 60000 && sigV(v) === sg);
-  if (v) return 'Parece repetido: igual ao pedido lançado às ' + hhmm(v.ts) + (v.mesa ? ' (' + v.mesa + ')' : '') + '.';
-  const j = pend.pedidos.findIndex(q => sigP(q) === sg);
+  // Com nome ou número do cliente: compara com o dia todo (serve para lançar os pedidos de ontem hoje).
+  // Sem nome: só com os lançados nos últimos 40 min (dois pedidos iguais sem nome no mesmo dia são comuns).
+  const ed = pend.editando, n = numP(p.rot), comNome = !!nm(p.rot), quando = v => (v.data === hoje() ? 'às ' : 'em ' + br(v.data) + ' às ') + hhmm(v.ts);
+  const outras = vendas.filter(v => v.data === pend.data && !(ed && v.id === ed.id));
+  const vn = n && outras.find(v => numP(v.rot || v.mesa) === n);
+  if (vn) return 'Parece repetido: o pedido ' + n + ' já foi lançado (' + quando(vn) + ').';
+  const v = outras.find(v => sigV(v) === sg && (comNome || Date.now() - (+v.ts || 0) < 40 * 60000));
+  if (v) return 'Parece repetido: igual ao pedido lançado ' + quando(v) + (v.rot || v.mesa ? ' (' + (v.rot || v.mesa) + ')' : '') + '.';
+  const j = pend.pedidos.findIndex(q => sigP(q) === sg || (n && numP(q.rot) === n));
   return j > -1 && j < pi ? 'Parece repetido: igual ao pedido ' + (j + 1) + ' desta conferência.' : '';
 }
 const itemVazio = () => ({ nome: '', cat: 'outro', qtd: 1, preco: 0, novo: true });

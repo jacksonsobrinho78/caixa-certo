@@ -54,6 +54,9 @@ body:not(.func) .so-func{display:none!important}
 .faixa{background:var(--mus);color:#24170f;font-weight:700;font-size:14px;padding:6px max(4vw,14px);text-align:center}
 .tabs{display:flex;gap:8px;flex-wrap:wrap}
 .tabs button{background:rgba(255,255,255,.16);color:#fff;min-height:40px}
+.sugd{border:0;border-radius:16px;padding:18px;width:min(520px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.3)}.sugd::backdrop{background:rgba(0,0,0,.45)}.sugd textarea{width:100%;box-sizing:border-box}
+.sugtp{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px}.sugtp label{display:flex;gap:4px;align-items:center;font-weight:600}
+.tl .ajd{margin-left:auto}
 .tabs button[aria-pressed=true]{background:var(--mus);color:#24170f}
 .tdia{position:relative;display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.16);color:#fff;min-height:40px;padding:0 12px;border-radius:999px;font-weight:700;cursor:pointer}
 .tdia[aria-pressed=true]{background:var(--mus);color:#24170f}
@@ -241,10 +244,19 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 </div>
 
 <!-- ========== APP ========== -->
+<dialog id="sugD" class="sugd" aria-labelledby="sugTit">
+  <h2 id="sugTit" style="margin:0 0 4px">Ajuda e sugestões</h2>
+  <p class="mut" style="margin:0 0 10px">Teve dificuldade, achou um erro ou tem uma ideia para o app? Escreva aqui. Chega direto para quem cuida do Bateu Caixa.</p>
+  <div class="sugtp"><label><input type="radio" name="sugTp" value="Dificuldade" checked> Dificuldade</label><label><input type="radio" name="sugTp" value="Erro"> Achei um erro</label><label><input type="radio" name="sugTp" value="Ideia"> Ideia</label></div>
+  <textarea id="sugT" maxlength="560" rows="5" placeholder="Ex.: não consigo achar onde fecho o caixa de ontem"></textarea>
+  <div class="row" style="margin-top:8px"><button class="pri" id="sugE">Enviar</button><button class="gho" id="sugX">Fechar</button></div>
+  <p class="mut" id="sugMsg" role="status" style="min-height:1.5em;margin:6px 0 0"></p>
+  <p class="mut" style="margin:4px 0 0;font-size:.85em">Prefere e-mail? <a href="mailto:bateucaixa@gmail.com?subject=Bateu%20Caixa">bateucaixa@gmail.com</a></p>
+</dialog>
 <div id="app" hidden>
 <div class="faixa" id="faixa" hidden></div>
 <header class="band top"><div class="wrap">
-  <div class="tl"><h1 id="nomeLoja">Minha lanchonete</h1><button class="sair" type="button">Sair</button></div>
+  <div class="tl"><h1 id="nomeLoja">Minha lanchonete</h1><button class="ajd" type="button" id="sugB" title="Sugestões e ajuda">💬 Ajuda</button><button class="sair" type="button">Sair</button></div>
   <p id="hojeTxt">Caixa da lanchonete</p>
   <nav class="vw" aria-label="Seções"><a href="#caixa" id="lkC" aria-current="page">Caixa</a><a href="#motoboy" id="lkM" class="so-dono">Motoboy</a><a href="#vales" id="lkV">Vales</a><a href="#config" id="lkE" class="so-dono">⚙ Configurações</a></nav>
   <div class="tabs" id="tabs">
