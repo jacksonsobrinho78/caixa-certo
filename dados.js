@@ -26,6 +26,8 @@
           async delete() { await garantir(col); await backend.apagar(col, id); delete cache[col][id]; avisa(col); }
         };
       },
+      // Busca de novo uma coleção (ex.: mesas, que o dono e o caixa mexem ao mesmo tempo)
+      async recarregarCol(col) { cache[col] = await backend.carregar(col); carregando[col] = Promise.resolve(); avisa(col); },
       // Busca de novo tudo o que já foi aberto (ex.: voltou ao app depois de lançar em outro celular)
       async recarregar() { for (const col of Object.keys(cache)) { cache[col] = await backend.carregar(col); avisa(col); } }
     };
@@ -98,7 +100,7 @@
     };
   }
   // Na demonstração, imita o que o servidor bloqueia para funcionário (as mesmas regras do banco.sql)
-  const funcLe = (c, i) => ['cardapio', 'vendas', 'fechamentos', 'vales'].includes(c) || (c === 'cfg' && i === 'geral');
+  const funcLe = (c, i) => ['cardapio', 'vendas', 'fechamentos', 'vales', 'mesas'].includes(c) || (c === 'cfg' && i === 'geral');
   function comoFuncionario(b) {
     return Object.assign({}, b, {
       async carregar(col) { const t = await b.carregar(col), o = {}; Object.keys(t).forEach(i => { if (funcLe(col, i)) o[i] = t[i]; }); return o; }

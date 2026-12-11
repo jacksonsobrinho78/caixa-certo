@@ -466,6 +466,7 @@ $('#foto').onchange = async e => { const f = e.target.files && e.target.files[0]
     msg('Não consegui abrir essa foto' + (err && err.message ? ' (' + err.message + ')' : '') + '. Tente tirar um print da foto e mandar o print, ou digite.'); } };
 // Diminui a foto para no máximo `lado` px e converte para JPEG (a IA só recebe JPEG).
 // Alguns celulares não abrem a foto pelo createImageBitmap (ex.: HEIC do iPhone, foto muito grande): tenta pelo <img>.
+$('#foto2').onchange = e => $('#foto').onchange(e); // "Arquivo" usa a mesma leitura da câmera
 async function encolher(f, lado) {
   let src = null;
   try { src = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch (e) { src = null; }
@@ -1191,7 +1192,8 @@ function mostraAba(a) {
   aba = a; sessionStorage.setItem('bc-aba', a);
   document.querySelectorAll('#vCaixa [data-aba]').forEach(s => { s.hidden = s.dataset.aba !== a; });
   document.querySelectorAll('#sub button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.a === a)));
-  $('#tabs').hidden = $('#vCaixa').hidden || a === 'gav' || (!DONO && a !== 'vend');
+  $('#tabs').hidden = $('#vCaixa').hidden || a === 'gav' || a === 'mesa' || (!DONO && a !== 'vend');
+  if (a === 'mesa') meAtualiza();
 }
 $('#sub').addEventListener('click', e => { const b = e.target.closest('button[data-a]'); if (b) { mostraAba(b.dataset.a); window.scrollTo({ top: 0 }); } });
 function rota() {
@@ -1326,7 +1328,7 @@ $('#rBaixa').onclick = () => { const R = relDados(), n = v => (+v || 0).toFixed(
 // Coleção "vales": { data, nome, quem (id do motoboy, se for motoboy), valor, obs, caixa (saiu da gaveta), por, ts }
 $('#vDt').value = hoje(); $('#vMes').value = hoje().slice(0, 7);
 const nomesVale = () => [...new Set([...motoboys().map(m => String(m.nome)), ...(DONO ? equipe.map(p => String(p.nome)) : []), ...vales.map(v => String(v.nome || ''))].filter(x => x && x !== 'Motoboy'))];
-const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\// ---------- voz (microfone do navegador, grátis) ----------');
+const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function lerVale(t) { const n = nm(t); let v = null;
   const m = n.match(/(\d+(?:[ ,]\d{1,2})?)/); if (m) v = +m[1].replace(/[ ,]/, '.');
   else { let s2 = 0, ok = false; n.split(' ').forEach(w => { if (ehN(w)) { s2 += UNI[w]; ok = true; } }); if (ok) v = s2; }
@@ -1359,9 +1361,144 @@ function fValeDica() { const d = $('#fDt').value || hoje(), t = vales.filter(v =
   $('#fVale').hidden = !t; $('#fVale').innerHTML = t ? `Vales tirados do caixa neste dia: <b>${brl(t)}</b>. Some em "Pago com dinheiro do caixa".` : ''; }
 $('#fDt').addEventListener('change', fValeDica);
 
+// ---------- mesas (comanda aberta, dividir e fechar a conta) ----------
+// Cada mesa é um documento "mesas/m-<nome>": itens, pagamentos e divisão. Ao fechar vira UMA venda e a mesa volta a ficar livre.
+let mesas = [], mesasErro = false, meSel = null, meUlt = null, meFR = null, meFechando = false;
+const meId = n => 'm-' + nm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const meNomeDe = t => { t = String(t || '').trim().replace(/\s+/g, ' '); if (/^\d+$/.test(t)) return 'Mesa ' + t; const m = t.match(/^mesa\s*(\d+)$/i); return m ? 'Mesa ' + m[1] : t.charAt(0).toUpperCase() + t.slice(1); };
+const meTotal = m => (m.itens || []).reduce((s, i) => s + (+i.qtd || 0) * (+i.preco || 0), 0);
+const mePago = m => (m.pagos || []).reduce((s, p) => s + (+p.valor || 0), 0);
+const meR = n => Math.round(n * 100) / 100;
+const meAbertas = () => mesas.filter(m => !m.fechada).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR', { numeric: true }));
+const meDe = id => mesas.find(m => m.id === id && !m.fechada);
+const meMsg = (t, desf) => { $('#meMsg').innerHTML = esc(t) + (desf && meUlt ? ' <button class="gho mini" id="meDesf">Desfazer</button>' : ''); };
+async function meAtualiza() { try { await db.recarregarCol('mesas'); } catch (e) {} }
+setInterval(() => { if (document.visibilityState === 'visible' && aba === 'mesa' && !$('#vCaixa').hidden && !meFechando) meAtualiza(); }, 15000);
+// Toda mudança lê a mesa de novo antes (dono e caixa podem mexer na mesma mesa) e guarda o "antes" para o Desfazer
+async function meMuda(id, fn) {
+  await meAtualiza();
+  const at = mesas.find(m => m.id === id), o = at && !at.fechada ? JSON.parse(JSON.stringify(at)) : null; if (!o) throw new Error('mesa fechada');
+  delete o.id; meUlt = { id, antes: JSON.parse(JSON.stringify(o)) };
+  o.itens = o.itens || []; o.pagos = o.pagos || []; fn(o); o.ts = Date.now(); await db.doc('mesas/' + id).set(o);
+}
+function renderMesas() {
+  if (!$('#meGrade')) return;
+  const L = meAbertas();
+  $('#meGrade').innerHTML = mesasErro ? '<p class="mut">As mesas ainda não foram liberadas para esta conta.</p>' : L.length ? L.map(m => { const t = meTotal(m), sd = t - mePago(m);
+    return `<button class="mecard" data-mesa="${esc(m.id)}"><b>${esc(m.nome)}</b><span>${(m.itens || []).reduce((s, i) => s + (+i.qtd || 0), 0)} itens · ${brl(t)}</span>${mePago(m) > 0 ? `<span class="sd">falta ${brl(Math.max(0, sd))}</span>` : ''}<small>desde ${m.aberta ? new Date(+m.aberta).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--'}</small></button>`; }).join('')
+    : '<p class="mut" style="grid-column:1/-1">Nenhuma mesa aberta. Digite o número ou nome e toque em <b>Abrir mesa</b>.</p>';
+  const m = meSel && meDe(meSel);
+  $('#meDet').hidden = !m; $('#meLista').hidden = !!m;
+  if (!m) { if (meSel && !meFechando) meSel = null; return; }
+  const tot = meTotal(m), pago = mePago(m), sd = meR(tot - pago);
+  $('#meNome').textContent = m.nome; $('#meDesde').textContent = m.aberta ? 'aberta às ' + new Date(+m.aberta).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const foc = document.activeElement && document.activeElement.closest && document.activeElement.closest('#meItens') ? document.activeElement.dataset.mp : null;
+  $('#meItens').innerHTML = (m.itens || []).length ? m.itens.map((i, n) => `<li><span class="q"><button data-mq="-1" data-k="${n}" aria-label="Menos">−</button><b>${+i.qtd || 0}</b><button data-mq="1" data-k="${n}" aria-label="Mais">+</button></span>
+    <span>${esc(i.nome)}${i.novo ? ' <span class="novo">novo</span>' : ''}${!(+i.preco > 0) || i.novo ? `<br><input data-mp="${n}" type="text" inputmode="decimal" autocomplete="off" data-rs placeholder="Preço R$" value="${vBR(i.preco)}" aria-label="Preço de ${esc(i.nome)}">` : `<small class="mut"> · ${brl(+i.preco)}</small>`}</span>
+    <b class="num">${brl((+i.qtd || 0) * (+i.preco || 0))}</b><button class="x" data-mr="${n}" aria-label="Tirar ${esc(i.nome)}">×</button></li>`).join('') : '<li class="mut" style="display:block">Nada pedido ainda. Escreva ou fale abaixo.</li>';
+  if (foc != null) { const el = $(`#meItens [data-mp="${foc}"]`); if (el) el.focus(); }
+  $('#meTot').innerHTML = `<span>Total</span><b class="num">${brl(tot)}</b>${pago ? `<span>Pago</span><b class="num">${brl(pago)}</b>` : ''}<span class="sl">${sd >= 0 ? 'Falta' : 'Troco'}</span><b class="num sl" style="color:${sd > 0 ? 'var(--red)' : 'var(--ok)'}">${brl(Math.abs(sd))}</b>`;
+  $('#mePags').innerHTML = (m.pagos || []).map((p, n) => `<li><span>${new Date(+p.ts || Date.now()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span><span>${esc(FORMAS[p.forma] || p.forma)}${p.parte ? ' · 1 parte' : ''}${p.quem ? ' · ' + esc(p.quem) : ''}</span><b class="num">${brl(+p.valor)}</b><button class="x" data-mpr="${n}" aria-label="Tirar pagamento">×</button></li>`).join('') || '<li class="mut" style="display:block">Nenhum pagamento ainda.</li>';
+  const dv = m.div; if (document.activeElement !== $('#meDiv')) $('#meDiv').value = dv ? dv.n : '';
+  if (dv && dv.n > 1) { const feitas = (m.pagos || []).filter(p => p.parte).length, falta = dv.n - feitas, parte = falta > 0 ? meR(Math.max(0, sd) / falta) : 0;
+    $('#meDivR').innerHTML = falta > 0 && sd > 0 ? `<b>${brl(parte)}</b> por pessoa · faltam ${falta} de ${dv.n}<div class="mefr">${['dinheiro', 'pix', 'debito', 'credito'].map(f => `<button data-mparte="${f}">1 parte no ${esc(FORMAS[f])}</button>`).join('')}</div>` : `Dividido por ${dv.n}: todas as partes pagas.`; }
+  else $('#meDivR').innerHTML = '';
+  $('#meFechar').hidden = meFechando; renderMeFecha(m);
+}
+function renderMeFecha(m) {
+  if (!meFechando) { $('#meFecha').innerHTML = ''; return; }
+  const tot = meTotal(m), sd = meR(tot - mePago(m)), semP = (m.itens || []).filter(i => !(+i.preco > 0));
+  $('#meFecha').innerHTML = `<div class="mefbox"><b>Fechar a conta da ${esc(m.nome)}</b>
+    <div class="metot"><span>Total</span><b class="num">${brl(tot)}</b><span>Já pago</span><b class="num">${brl(mePago(m))}</b></div>
+    ${semP.length ? `<p class="avs">Coloque o preço de: ${esc(semP.map(i => i.nome).join(', '))}.</p>` : ''}
+    ${sd > 0 ? `<p style="margin:8px 0 0">Falta <b>${brl(sd)}</b>. Como pagaram o resto?</p><div class="mefr">${['dinheiro', 'pix', 'debito', 'credito'].map(f => `<button data-mfr="${f}" aria-pressed="${meFR === f}">${esc(FORMAS[f])}</button>`).join('')}</div>`
+      : sd < 0 ? `<p style="margin:8px 0 0">Troco: <b>${brl(-sd)}</b></p>` : '<p style="margin:8px 0 0">Tudo pago ✔</p>'}
+    <button class="svbt" id="meConf" ${semP.length || !tot || (sd > 0 && !meFR) ? 'disabled' : ''}>✔ Confirmar e fechar</button>
+    <div class="row" style="justify-content:center;margin-top:6px"><button class="gho" id="meNaoF" style="flex:0 0 auto">Voltar</button></div></div>`;
+}
+function meAbre(nome) {
+  nome = meNomeDe(nome); if (!nome) return; const id = meId(nome); if (!id || id === 'm-') return;
+  meSel = id; meFechando = false; meFR = null; meUlt = null; $('#meNova').value = ''; meMsg('');
+  if (meDe(id)) { renderMesas(); return; }
+  db.doc('mesas/' + id).set({ nome, itens: [], pagos: [], aberta: Date.now(), ts: Date.now(), por: QUEM }).then(() => { renderMesas(); $('#meTxt').focus(); }, () => meMsg('Não consegui abrir a mesa. Verifique a internet.'));
+}
+$('#meAbre').onclick = () => meAbre($('#meNova').value);
+$('#meNova').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); meAbre($('#meNova').value); } });
+$('#meGrade').addEventListener('click', e => { const b = e.target.closest('[data-mesa]'); if (!b) return; meSel = b.dataset.mesa; meFechando = false; meFR = null; meUlt = null; meMsg(''); renderMesas(); window.scrollTo({ top: 0 }); });
+$('#meVolta').onclick = () => { meSel = null; meFechando = false; renderMesas(); };
+const meNum = t => { const m = t.match(/(\d+(?:[.,]\d+)?)/); if (m) return numBR(m[1]); const w = t.split(' ').find(x => NUM[x]); return w ? NUM[w] : 0; };
+const meForma = n => /\bpix\b/.test(n) ? 'pix' : /debito/.test(n) ? 'debito' : /credito/.test(n) ? 'credito' : /cartao/.test(n) ? 'debito' : /dinheiro|especie|nota/.test(n) ? 'dinheiro' : null;
+// Entende o que a pessoa escreveu/falou dentro da mesa
+async function meEnviar() {
+  const t = $('#meTxt').value.trim(), m = meSel && meDe(meSel); if (!t || !m) return; const n = nm(t), forma = meForma(n);
+  try {
+    if (/\b(fecha|fechar|fechou|fechamento|encerra)/.test(n)) { $('#meTxt').value = ''; meFechando = true; meFR = forma; renderMesas(); $('#meFecha').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    if (/\b(divid|divide|racha|separa)/.test(n)) { const k = Math.round(meNum(n)); if (!(k > 1 && k <= 30)) { meMsg('Por quantas pessoas? Ex.: "dividir em 3".'); return; }
+      await meMuda(m.id, o => { o.div = { n: k }; }); $('#meTxt').value = ''; meMsg(`Dividido por ${k}. Quando cada um pagar, toque em "1 parte" ou diga "pagou a parte no pix".`, true); return; }
+    if (/\b(pag|deu|recebi|transferiu|passou)/.test(n) && (meNum(n) || /parte/.test(n))) {
+      const fresco = meDe(m.id), dv = fresco.div, sd = meR(meTotal(fresco) - mePago(fresco)), feitas = (fresco.pagos || []).filter(p => p.parte).length;
+      const ehParte = /parte|metade/.test(n) && dv && dv.n > 1, valor = ehParte ? meR(Math.max(0, sd) / Math.max(1, dv.n - feitas)) : meNum(n.replace(/\b(\d+)\s*(?:pessoas?|partes?)\b/, ''));
+      if (!(valor > 0)) { meMsg('Não entendi o valor. Ex.: "pagou 50 no pix".'); return; }
+      const quem = (t.match(/^\s*([A-ZÀ-Úa-zà-úç]+)\s+(?:pagou|deu|passou|transferiu)/) || [])[1];
+      const f = forma || 'dinheiro';
+      await meMuda(m.id, o => { o.pagos.push(Object.assign({ valor, forma: f, ts: Date.now(), por: QUEM }, ehParte ? { parte: true } : {}, quem && !/^(ele|ela|cliente|mesa)$/i.test(quem) ? { quem } : {})); });
+      $('#meTxt').value = ''; meMsg(`Pagamento de ${brl(valor)} no ${FORMAS[f]}${forma ? '' : ' (não disse a forma: ficou dinheiro)'} ✔`, true); return; }
+    const r = local(t); if (!r.vendas.length) { meMsg('Não entendi. Ex.: "2 x salada e 1 coca 600", "pagou 50 no pix", "dividir em 3", "fechar".'); return; }
+    const byId = Object.fromEntries(menu.map(x => [x.id, x]));
+    const novos = r.vendas.map(v => { const mm = (v.id && byId[v.id]) || menu.find(x => nm(x.nome) === nm(v.nome));
+      return mm ? { nome: mm.nome, cat: mm.cat || 'outro', qtd: +v.qtd || 1, preco: +mm.preco || 0 } : { nome: meNomeDe(v.nome), cat: 'outro', qtd: +v.qtd || 1, preco: 0, novo: true }; });
+    await meMuda(m.id, o => { novos.forEach(i => { const j = o.itens.find(x => nm(x.nome) === nm(i.nome)); if (j) j.qtd = (+j.qtd || 0) + i.qtd; else o.itens.push(i); }); });
+    $('#meTxt').value = ''; const sp = novos.filter(i => !(i.preco > 0));
+    meMsg('Anotado: ' + novos.map(i => i.qtd + ' ' + i.nome).join(', ') + (sp.length ? '. Coloque o preço de ' + sp.map(i => i.nome).join(', ') + ' na lista.' : ' ✔'), true);
+  } catch (e) { meMsg(e && e.message === 'mesa fechada' ? 'Essa mesa já foi fechada.' : 'Não consegui salvar. Verifique a internet.'); }
+}
+$('#meEnv').onclick = meEnviar;
+$('#meTxt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); meEnviar(); } });
+$('#mePag').onclick = async () => { const v = numBR($('#meVal').value), f = $('#meForma').value; if (!(v > 0) || !meSel) { meMsg('Coloque o valor pago.'); return; }
+  try { await meMuda(meSel, o => { o.pagos.push({ valor: v, forma: f, ts: Date.now(), por: QUEM }); }); $('#meVal').value = ''; meMsg(`Pagamento de ${brl(v)} no ${FORMAS[f]} ✔`, true); } catch (e) { meMsg('Não consegui salvar. Verifique a internet.'); } };
+$('#meDiv').addEventListener('change', async () => { const k = Math.round(+$('#meDiv').value || 0); if (!meSel) return;
+  try { await meMuda(meSel, o => { if (k > 1) o.div = { n: Math.min(30, k) }; else delete o.div; }); meMsg(k > 1 ? 'Dividido por ' + k + '.' : 'Sem divisão.', true); } catch (e) { meMsg('Não consegui salvar.'); } });
+$('#meDet').addEventListener('change', async e => { const t = e.target; if (t.dataset.mp === undefined || !meSel) return; const k = +t.dataset.mp, v = numBR(t.value);
+  try { await meMuda(meSel, o => { if (o.itens[k]) o.itens[k].preco = v; }); } catch (er) { meMsg('Não consegui salvar o preço.'); } });
+$('#meDet').addEventListener('click', async e => { const b = e.target.closest('button'); if (!b || !meSel) return; const m = meDe(meSel); if (!m && b.id !== 'meVolta') return;
+  try {
+    if (b.id === 'meDesf' && meUlt) { const u = meUlt; meUlt = null; await db.doc('mesas/' + u.id).set(Object.assign(u.antes, { ts: Date.now() })); meMsg('Desfeito.'); return; }
+    if (b.dataset.mq !== undefined) { const k = +b.dataset.k, d = +b.dataset.mq; await meMuda(meSel, o => { const i = o.itens[k]; if (!i) return; i.qtd = (+i.qtd || 0) + d; if (i.qtd <= 0) o.itens.splice(k, 1); }); return; }
+    if (b.dataset.mr !== undefined) { const k = +b.dataset.mr; await meMuda(meSel, o => { o.itens.splice(k, 1); }); meMsg('Item tirado.', true); return; }
+    if (b.dataset.mpr !== undefined) { const k = +b.dataset.mpr; await meMuda(meSel, o => { o.pagos.splice(k, 1); }); meMsg('Pagamento tirado.', true); return; }
+    if (b.dataset.mparte !== undefined) { const f = b.dataset.mparte; let v = 0;
+      await meMuda(meSel, o => { const sd = meR(meTotal(o) - mePago(o)), feitas = o.pagos.filter(p => p.parte).length, fal = Math.max(1, ((o.div && o.div.n) || 1) - feitas); v = meR(Math.max(0, sd) / fal); if (v > 0) o.pagos.push({ valor: v, forma: f, ts: Date.now(), parte: true, por: QUEM }); });
+      meMsg(`1 parte paga: ${brl(v)} no ${FORMAS[f]} ✔`, true); return; }
+    if (b.id === 'meFechar') { meFechando = true; meFR = null; renderMesas(); $('#meFecha').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    if (b.id === 'meNaoF') { meFechando = false; renderMesas(); return; }
+    if (b.dataset.mfr !== undefined) { meFR = b.dataset.mfr; renderMesas(); return; }
+    if (b.id === 'meConf') { b.disabled = true; await meFecharConta(); return; }
+    if (b.id === 'meCanc') { if (!confirm('Cancelar a ' + m.nome + '? Os itens somem e NÃO vira venda.')) return; await meAtualiza(); await db.doc('mesas/' + meSel).set({ nome: m.nome, fechada: true, cancelada: true, ts: Date.now(), por: QUEM }); meSel = null; meFechando = false; renderMesas(); msg(''); return; }
+  } catch (er) { meMsg('Não consegui salvar. Verifique a internet.'); }
+});
+// Fecha a conta: vira UMA venda (com as formas de pagamento somadas) e a mesa fica livre
+async function meFecharConta() {
+  await meAtualiza(); const m = meDe(meSel); if (!m) { meMsg('Essa mesa já foi fechada.'); meFechando = false; renderMesas(); return; }
+  const tot = meR(meTotal(m)), pagos = (m.pagos || []).map(p => Object.assign({}, p)), falta = meR(tot - mePago(m));
+  if (falta > 0) { if (!meFR) { renderMesas(); return; } pagos.push({ valor: falta, forma: meFR }); }
+  const pg = {}; pagos.forEach(p => { pg[p.forma] = meR((pg[p.forma] || 0) + (+p.valor || 0)); });
+  const soma = pagos.reduce((s, p) => s + (+p.valor || 0), 0), troco = meR(soma - tot);
+  if (troco > 0 && pg.dinheiro) pg.dinheiro = meR(Math.max(0, pg.dinheiro - troco));
+  Object.keys(pg).forEach(k => { if (!(pg[k] > 0)) delete pg[k]; });
+  const itens = (m.itens || []).filter(i => +i.qtd > 0).map(i => ({ nome: i.nome, cat: i.cat || 'outro', qtd: +i.qtd, preco: +i.preco || 0 }));
+  const venda = Object.assign({ data: hoje(), texto: 'Mesa: ' + m.nome, ts: Date.now(), itens, total: tot, rot: m.nome, mesa: m.nome, pagamento: pg, origem: 'mesa' },
+    troco > 0 ? { pagaCom: meR((pg.dinheiro || 0) + troco), troco } : {}, m.div && m.div.n > 1 ? { dividida: m.div.n } : {});
+  await db.collection('vendas').add(venda);
+  for (const i of (m.itens || []).filter(i => i.novo && +i.preco > 0 && !menu.some(x => nm(x.nome) === nm(i.nome)))) { try { await db.collection('cardapio').add({ nome: i.nome, cat: i.cat || 'outro', preco: +i.preco }); } catch (e) {} }
+  await db.doc('mesas/' + m.id).set({ nome: m.nome, fechada: true, ts: Date.now(), por: QUEM });
+  meSel = null; meFechando = false; meFR = null; meUlt = null; renderMesas();
+  meMsg(''); $('#meGrade').insertAdjacentHTML('beforebegin', `<p class="okbox" id="meOk" style="margin-top:10px">${esc(m.nome)} fechada: ${brl(tot)}${troco > 0 ? ' · troco ' + brl(troco) : ''} ✔ Entrou nas vendas.</p>`);
+  setTimeout(() => { const o = $('#meOk'); if (o) o.remove(); }, 8000);
+}
+
 // ---------- voz (microfone do navegador, grátis) ----------
 // Cada caixa de texto com microfone: [botão, texto do botão, onde aparece o que está sendo ouvido]
-const MIC = { txt: ['#mic', '#micL', '#part'], mTxt: ['#mMic', '#mMic span', '#mPart'], abG: ['#abGM', '#abGM span', '#abGP'], fG: ['#fGM', '#fGM span', '#fGP'], vTxt: ['#vMic', '#vMic span', '#vPart'] };
+const MIC = { meTxt: ['#meMic', '#meMic span', '#mePart'], txt: ['#mic', '#micL', '#part'], mTxt: ['#mMic', '#mMic span', '#mPart'], abG: ['#abGM', '#abGM span', '#abGP'], fG: ['#fGM', '#fGM span', '#fGP'], vTxt: ['#vMic', '#vMic span', '#vPart'] };
 let dAlvo = 'txt';
 const falar = alvo => () => { if (!DI) return; if (listening) { DI.stop(); return; } dAlvo = alvo;
   DI.start().catch(() => { Object.values(MIC).forEach(m => { $(m[0]).hidden = true; }); msg('Microfone não liberado — use o microfone do teclado.'); }); };
@@ -1386,7 +1523,7 @@ if (DI) {
     if (enviarAoParar) { enviarAoParar = false; enviarTexto(); return; }
     if ($('#txt').value.trim() && !pend) msg(porSilencio ? 'O microfone desligou sozinho. Confira o texto e toque em Enviar.' : 'Terminou de falar? Toque em Enviar.'); });
 }
-if (S) { $('#cam').hidden = false; $('#mFotoL').hidden = false; }
+if (S) { $('#cam').hidden = false; $('#arq').hidden = false; $('#mFotoL').hidden = false; }
 
 // ---------- dados ----------
 render(); renderMenu();
@@ -1403,6 +1540,8 @@ db.doc('cfg/geral').onSnapshot(s => { geral = s.exists ? Object.assign({}, s.dat
 sub('vendas', a => { vendas = a; vendasOk = true; renderEnt(); renderFEnt(); sincMoto(); }); sub('despesas', a => { desp = a; });
 sub('motodias', a => { mdiasAll = a; filtraMoto(); mdiasOk = true; if (!mDirty) carregaDia(); renderAcerto(); renderRel(); sincMoto(); });
 sub('motopag', a => { mpagsAll = a; filtraMoto(); renderAcerto(); renderMsg(); });
+// mesas: se o banco ainda não liberou para o caixa, não atrapalha o resto do app
+db.collection('mesas').onSnapshot(s => { mesas = s.docs.map(x => Object.assign({ id: x.id }, x.data())); renderMesas(); }, () => { mesasErro = true; renderMesas(); });
 sub('vales', a => { vales = a; renderVales(); renderAcerto(); renderMsg(); renderRel(); fValeDica(); });
 db.doc('moto/config').onSnapshot(s => { if (s.exists) { const x = s.data(); mraw = Object.assign({}, x); delete mraw.id; mcfg = { diaria: +x.diaria || 0, bairros: Array.isArray(x.bairros) ? x.bairros : [], motoboys: Array.isArray(x.motoboys) ? x.motoboys : null }; }
   mcfgOk = true; renderMSel(); filtraMoto(); sincBairros(); sincMoto(); renderCfg(); renderMot(); renderAcerto(); pgLoad(); renderRel(); if (!mDirty) carregaDia(); }, () => {});
