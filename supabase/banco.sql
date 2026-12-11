@@ -101,11 +101,11 @@ language sql stable security definer set search_path = public as $$
   select papel from membros where loja_id = p_loja and user_id = auth.uid()
 $$;
 create or replace function func_le(c text, i text) returns boolean language sql immutable as $$
-  select c in ('cardapio', 'vendas', 'fechamentos', 'vales') or (c = 'cfg' and i = 'geral') $$;
+  select c in ('cardapio', 'vendas', 'fechamentos', 'vales', 'mesas') or (c = 'cfg' and i = 'geral') $$;
 create or replace function func_cria(c text, i text) returns boolean language sql immutable as $$
-  select c in ('cardapio', 'vendas', 'despesas', 'fechamentos', 'vales') or (c = 'cfg' and i = 'geral') $$;
+  select c in ('cardapio', 'vendas', 'despesas', 'fechamentos', 'vales', 'mesas') or (c = 'cfg' and i = 'geral') $$;
 create or replace function func_altera(c text, i text) returns boolean language sql immutable as $$
-  select c = 'fechamentos' or (c = 'cfg' and i = 'geral') $$;
+  select c in ('fechamentos', 'mesas') or (c = 'cfg' and i = 'geral') $$;
 
 drop policy if exists "dados da minha loja" on docs;
 drop policy if exists docs_ver on docs;
