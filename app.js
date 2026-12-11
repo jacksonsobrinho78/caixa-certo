@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v50'; // acompanhe o número do sw.js
+const VERSAO = 'v51'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -496,7 +496,7 @@ function localPedidos(t) {
     let base = String(b).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     // "mesa 5 ..." = pedido da Mesa 5 (o número da mesa não é quantidade)
     const mm = base.match(/\bmesa\s*(\d+)\b/); if (mm) { if (!blk.rot) blk.rot = 'Mesa ' + mm[1]; base = base.replace(/\b(?:(?:d|n)?a\s+)?mesa\s*\d+\b\s*[:,.-]?/, ' '); }
-    const retira = /\b(?:retira\w*|balcao|vem buscar|vai buscar|veio buscar|veio pegar|vem pegar|vai pegar|busca aqui|buscar aqui|comer aqui|consumo no local|mesa \d+)\b/.test(nm(base));
+    const retira = /\b(?:retira\w*|balcao|(?:pra|para) levar(?! (?:no|na|pro|pra|para|em|ao) )|(?:pra|para) viagem|vem buscar|vai buscar|veio buscar|veio pegar|vem pegar|vai pegar|busca aqui|buscar aqui|comer aqui|consumo no local|mesa \d+)\b/.test(nm(base));
     const qm = nm(base).match(/^(?:o |a )?([a-z]{3,})\s+(?:veio|vem|vai)\s+(?:buscar|pegar)\b/); if (qm && !blk.rot) blk.rot = qm[1][0].toUpperCase() + qm[1].slice(1);
     const achou = retira ? null : bairroNoTexto(nm(base));
     let bai = achou ? achou.b.nome : null;
