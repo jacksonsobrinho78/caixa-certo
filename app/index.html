@@ -64,6 +64,8 @@ body:not(.func) .so-func{display:none!important}
 .busca{width:100%;margin:4px 0 8px}
 .mnch{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}.mnch button{min-height:34px;padding:4px 12px;border-radius:999px;background:#f3ece4;color:#24170f;font-weight:700}.mnch button[aria-pressed=true]{background:var(--mus)}
 .mnch small{opacity:.7;font-weight:600}
+.mncmd{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 12px}.mncmd textarea{width:100%;box-sizing:border-box;margin-top:4px}
+.mncmd ul{list-style:none;padding:0;margin:8px 0}.mncmd li{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed var(--line)}
 .vw{display:flex;gap:4px;margin:0 0 14px;border-bottom:2px solid rgba(255,255,255,.3)}
 .vw a{color:#fff;text-decoration:none;font-weight:800;padding:10px 16px;min-height:44px;border-radius:10px 10px 0 0;opacity:.8}
 .vw a[aria-current=page]{background:var(--bg);color:var(--red);opacity:1}
@@ -386,6 +388,11 @@ th{font-size:13px;color:var(--mut);font-weight:600}
   <div style="display:grid;gap:16px;align-content:start">
     <div class="card mn so-dono"><h2>Cardápio e preços</h2>
       <p class="mut" style="margin-top:0">É daqui que sai o preço de cada item na soma. Ajuste à vontade.</p>
+      <div class="mncmd"><label for="mnCmd"><b>Mudar preço falando ou escrevendo</b></label>
+        <textarea id="mnCmd" rows="2" placeholder="Ex.: X-Salada agora é 20; coca lata 6,50; dog duplo 15 e 50"></textarea>
+        <div id="mnCmdP" class="mut"></div>
+        <div class="row"><button id="mnCmdM" class="micb peq" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9h-2z"/></svg><span>Falar</span></button></div>
+        <div id="mnCmdR" aria-live="polite"></div></div>
       <input type="search" id="mnQ" class="busca" placeholder="🔎 Procurar item (ex.: bacon, coca, heineken)" aria-label="Procurar item do cardápio">
       <div class="mnch" id="mnCh" role="group" aria-label="Filtrar por tipo"></div>
       <div class="scroll"><table><thead><tr><th>Item</th><th>Tipo</th><th>Preço</th><th>Custo</th><th></th></tr></thead><tbody id="menu"></tbody></table></div>
