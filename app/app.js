@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v45'; // acompanhe o número do sw.js
+const VERSAO = 'v46'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
