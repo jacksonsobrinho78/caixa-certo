@@ -112,8 +112,9 @@
   const blob64 = (b) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(b); });
   function iaSupabase(sb) {
     const f = async (prompt, op = {}) => {
-      const imagem = op.images && op.images[0] ? await blob64(op.images[0]) : null;
-      const { data, error } = await sb.functions.invoke('ler', { body: { prompt, imagem } });
+      const fotos = await Promise.all((op.images || []).filter(Boolean).map(blob64));
+      const corpo = fotos.length > 1 ? { prompt, imagens: fotos } : { prompt, imagem: fotos[0] || null };
+      const { data, error } = await sb.functions.invoke('ler', { body: corpo });
       if (error) { let c = 'ia'; try { c = (await error.context.json()).erro || c; } catch (e) {} throw erro(c); }
       return { text: String(data && data.texto || '') };
     };

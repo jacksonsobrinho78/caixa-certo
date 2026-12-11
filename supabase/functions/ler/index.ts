@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
   if (!loja?.ativa) { await registra(c, "bloqueada"); return json({ erro: "bloqueada" }, 403); }
 
   // 2. Pedido
-  let body: { prompt?: unknown; imagem?: unknown; relato?: Record<string, unknown> };
+  let body: { prompt?: unknown; imagem?: unknown; imagens?: unknown; relato?: Record<string, unknown> };
   try { body = await req.json(); } catch { await registra(c, "pedido", "corpo não é JSON"); return json({ erro: "pedido" }, 400); }
   // O app também manda as falhas que acontecem no celular (foto que não abre, resposta estranha da IA)
   if (body.relato && typeof body.relato === "object") {
@@ -57,30 +57,38 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
   const prompt = typeof body.prompt === "string" ? body.prompt : "";
-  const imagem = typeof body.imagem === "string" ? body.imagem : null;
-  c.tamanho = prompt.length; c.imagem = !!imagem;
+  // Uma foto (imagem) ou até 5 de uma vez (imagens): o cardápio vai uma vez só para todas
+  const imagens = (Array.isArray(body.imagens) ? body.imagens : [body.imagem]).filter((x): x is string => typeof x === "string" && x.length > 0);
+  c.tamanho = prompt.length; c.imagem = imagens.length > 0;
   // O app monta no máximo 38 mil letras (leitura.js); acima de 40 mil é recusado
   if (!prompt || prompt.length > 40000) { await registra(c, "pedido", "instruções com " + prompt.length + " letras"); return json({ erro: "pedido" }, 400); }
-  if (imagem && imagem.length > 4_000_000) { await registra(c, "foto_grande", Math.round(imagem.length / 1024) + " KB"); return json({ erro: "foto_grande" }, 413); }
+  if (imagens.length > 5) { await registra(c, "pedido", imagens.length + " fotos de uma vez"); return json({ erro: "pedido" }, 400); }
+  const grande = imagens.find((x) => x.length > 4_000_000);
+  if (grande) { await registra(c, "foto_grande", Math.round(grande.length / 1024) + " KB"); return json({ erro: "foto_grande" }, 413); }
 
   // 3. Limite do dia (controla o custo)
   const { data: ok } = await adm.rpc("contar_leitura", { p_loja: vinc.loja_id, p_limite: loja.limite_leituras });
   if (!ok) { await registra(c, "limite", "limite do dia: " + loja.limite_leituras); return json({ erro: "limite" }, 429); }
 
   // 4. IA
+  // As instruções e o cardápio (antes de §PEDIDO§) são iguais em toda leitura da loja: ficam guardados na Anthropic
+  // por 5 minutos (cache) e a releitura sai ~90% mais barata. Depois vêm as fotos e o que o dono mandou.
   const content: Anthropic.ContentBlockParam[] = [];
-  if (imagem) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: imagem } });
-  content.push({ type: "text", text: prompt });
+  const fotos = imagens.map((data) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data } }));
+  const corte = prompt.indexOf("§PEDIDO§");
+  if (corte > 0) content.push({ type: "text", text: prompt.slice(0, corte), cache_control: { type: "ephemeral" } }, ...fotos, { type: "text", text: prompt.slice(corte + 8) });
+  else content.push(...fotos, { type: "text", text: prompt });
   try {
     const r = await anthropic.messages.create({
       model: "claude-haiku-5-5",
-      max_tokens: 8000,
+      max_tokens: imagens.length > 1 ? 16000 : 8000,
       output_config: { effort: "low" },
       system: "Você organiza anotações de uma lanchonete brasileira. Responda somente com o JSON pedido, sem texto antes ou depois.",
       messages: [{ role: "user", content }],
     });
+    console.log("uso", imagens.length, "fotos", JSON.stringify(r.usage));
     if (r.stop_reason === "refusal") { await registra(c, "recusado"); return json({ erro: "recusado" }, 422); }
-    if (r.stop_reason === "max_tokens") await registra(c, "resposta_cortada", "a resposta passou de 8000 tokens");
+    if (r.stop_reason === "max_tokens") await registra(c, "resposta_cortada", "a resposta passou do limite (" + imagens.length + " fotos)");
     const texto = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
     return json({ texto });
   } catch (e) {

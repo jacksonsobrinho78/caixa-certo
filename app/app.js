@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v44'; // acompanhe o número do sw.js
+const VERSAO = 'v45'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -248,6 +248,8 @@ function pie(ents, tot, sub) {
 function range() {
   const n = new Date(); let a, b = hoje();
   if (per === 'hoje') a = b;
+  else if (per === 'ontem') { const d = new Date(); d.setDate(d.getDate() - 1); a = b = ds(d); }
+  else if (per === 'dia') a = b = $('#perDia').value || hoje();
   else if (per === '7d') { const d = new Date(); d.setDate(d.getDate() - 6); a = ds(d); }
   else if (per === 'mes') a = ds(new Date(n.getFullYear(), n.getMonth(), 1));
   else { a = ds(new Date(n.getFullYear(), n.getMonth() - 1, 1)); b = ds(new Date(n.getFullYear(), n.getMonth(), 0)); }
@@ -269,7 +271,7 @@ function render() {
     <div class="k"><span class="mut">Despesas</span><b>${brl(gas)}</b>${tax > 0 ? `<span class="mut">inclui ${brl(tax)} de taxas de cartão/iFood</span>` : ''}</div>
     <div class="k lu"><span class="mut">Lucro</span><b style="color:${luc < 0 ? '#ff8a7a' : '#8ff0b0'}">${brl(luc)}</b>${fat ? `<span class="mut">Margem real: ${Math.round(luc / fat * 100)}% das vendas</span>` : ''}</div>
     <div class="k"><span class="mut">Itens vendidos</span><b>${itens.toLocaleString('pt-BR')}</b></div>`;
-  let ca = a; if (per === 'hoje') { const d = new Date(); d.setDate(d.getDate() - 6); ca = ds(d); }
+  let ca = a; if (a === b) { const d = new Date(a + 'T12:00'); d.setDate(d.getDate() - 6); ca = ds(d); }
   const days = []; for (let d = new Date(ca + 'T12:00'); ds(d) <= b; d.setDate(d.getDate() + 1)) days.push(ds(d));
   const fd = {}, gd = {}; vendas.forEach(v => { fd[v.data] = (fd[v.data] || 0) + sumV(v); }); desp.forEach(x => { gd[x.data] = (gd[x.data] || 0) + (+x.valor || 0); }); mdias.forEach(x => { gd[x.data] = (gd[x.data] || 0) + mTot(x); });
   const mx = Math.max(1, ...days.map(d => Math.max(fd[d] || 0, gd[d] || 0)));
@@ -297,16 +299,17 @@ function render() {
   // Lista de vendas: nome do cliente e horário, a mais nova em cima, separada por dia
   const hora = t => t ? new Date(+t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
   const nomeV = v => v.rot || v.mesa || (v.tipo === 'entrega' || v.bairro ? 'Entrega ' + (v.bairro || '') : 'Balcão');
+  const qr = String($('#busca').value || '').trim().replace(/^r\$\s*/i, ''), q = nm(qr), qv = /,/.test(qr) ? qr.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(qr) ? qr.replace(/\./g, '') : qr, achaH = h => !q || nm(h.n + ' ' + h.t + ' ' + (h.x || '')).includes(q) || (/^\d+(\.\d+)?$/.test(qv) && Math.abs(Math.abs(h.val) - +qv) < 0.005);
   const pgV = v => Object.entries(v.pagamento || {}).filter(([, x]) => +x > 0).map(([k]) => PAGN[k] || k).join(' + ');
   const H = [...V.map(v => ({ k: 'vendas', id: v.id, rep: rep2.has(v.id), data: v.data, ts: +v.ts || 0, n: nomeV(v),
       t: (v.itens || []).filter(i => !ehTaxa(i.nome)).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), x: [v.bairro && (v.rot || v.mesa) ? v.bairro : '', (v.tipo === 'entrega' || v.bairro) && motoboys().length > 1 ? '🛵 ' + motoDe(v.moto || 'm1').nome : '', pgV(v)].filter(Boolean).join(' · '), val: sumV(v) })),
     ...D.map(x => ({ k: 'despesas', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Despesa', t: fixCat(x.tipo) + (x.descricao ? ' – ' + x.descricao : ''), val: -(+x.valor || 0) })),
     ...M.map(x => ({ k: 'motodias', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Motoboy do dia', t: 'diária, iFood e entregas', val: -mTot(x) }))]
-    .filter(h => DONO || h.k === 'vendas').sort((x, y) => String(y.data).localeCompare(String(x.data)) || y.ts - x.ts).slice(0, 300);
+    .filter(h => (DONO || h.k === 'vendas') && achaH(h)).sort((x, y) => String(y.data).localeCompare(String(x.data)) || y.ts - x.ts).slice(0, 300);
   $('#histR').innerHTML = V.length ? `<p class="mut" style="margin:0">${V.length} venda${V.length > 1 ? 's' : ''}${DONO ? ' · total ' + brl(fat) : ''}</p>` : '';
   let dia0 = '';
   $('#hist').innerHTML = H.length ? H.map(h => { const cab = h.data !== dia0 && (dia0 = h.data) ? `<li class="hd">${br(h.data)}</li>` : '';
-    return cab + `<li><span><span class="hn"><span class="hr">${hora(h.ts)}</span>${esc(h.n)}</span>${h.rep ? '<span class="bx">repetido?</span>' : ''}<small>${esc(h.t)}${h.x ? ' · ' + esc(h.x) : ''}${h.rep ? ' · igual a outro lançado pouco antes: confira e apague se for repetido' : ''}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`; }).join('') : '<li class="mut">Nada lançado ainda neste período.</li>';
+    return cab + `<li><span><span class="hn"><span class="hr">${hora(h.ts)}</span>${esc(h.n)}</span>${h.rep ? '<span class="bx">repetido?</span>' : ''}<small>${esc(h.t)}${h.x ? ' · ' + esc(h.x) : ''}${h.rep ? ' · igual a outro lançado pouco antes: confira e apague se for repetido' : ''}</small></span><span class="num" style="color:${h.val < 0 ? 'var(--brn)' : 'var(--ok)'}">${brl(h.val)}</span><span class="acs">${h.k !== 'motodias' ? `<button class="del" data-ed="${esc(h.k)}/${esc(h.id)}">Corrigir</button>` : ''}<button class="del" data-del="${esc(h.k)}/${esc(h.id)}">Apagar</button></span></li>`; }).join('') : (q ? '<li class="mut">Nada encontrado neste período. Escolha "Este mês" ou outro dia para procurar mais longe.</li>' : '<li class="mut">Nada lançado ainda neste período.</li>');
 }
 
 function renderMenu() {
@@ -339,8 +342,13 @@ document.addEventListener('click', async e => { const b = e.target.closest('[dat
   if (!b.classList.contains('arm')) { b.classList.add('arm'); b.dataset.t = b.textContent; b.textContent = 'Confirmar'; setTimeout(() => { b.classList.remove('arm'); b.textContent = b.dataset.t; }, 3000); return; }
   try { await db.doc(b.dataset.del).delete(); } catch (err) { msg('Não consegui apagar.'); } });
 
-$('#tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; per = b.dataset.p;
-  document.querySelectorAll('#tabs button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(); };
+const marcaPer = el => document.querySelectorAll('#tabs button, #tabs .tdia').forEach(x => x.setAttribute('aria-pressed', x === el));
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; per = b.dataset.p; marcaPer(b); $('.tdia span').textContent = '📅 Outro dia'; render(); };
+// Calendário: escolher qualquer dia para ver, corrigir ou procurar uma venda
+$('#perDia').max = hoje();
+$('#perDia').onchange = () => { const v = $('#perDia').value; if (!v) return; per = 'dia'; marcaPer($('.tdia')); $('.tdia span').textContent = '📅 ' + br(v).slice(0, 5); render(); };
+$('#busca').oninput = () => render();
+$('#perDia').onclick = e => { try { e.target.showPicker(); } catch (x) {} };
 
 $('#fAdd').onclick = async () => { const v = +$('#fVal').value; if (!(v > 0)) { msg('Informe o valor da despesa.'); return; }
   try { await db.collection('despesas').add({ data: $('#dt').value || hoje(), tipo: fixCat($('#fTipo').value.trim() || 'Outros'), descricao: $('#fDesc').value.trim(), valor: v, ts: Date.now() });
@@ -448,10 +456,11 @@ async function pedirJSON(prompt, op) {
 }
 async function ia(t, img) {
   if (!S) return null; ultErr = null;
+  const fotos = Array.isArray(img) ? img : img ? [img] : [];
   // as instruções vêm do leitura.js (o mesmo que o teste automático confere)
-  const L = Leitura.montar({ menu, texto: t, imagem: !!img, hoje: hoje(), cats: catList(), equipe, bairros: bairrosEnt() }), lista = L.lista;
+  const L = Leitura.montar({ menu, texto: t, imagem: fotos.length > 0, imagens: fotos.length, hoje: hoje(), cats: catList(), equipe, bairros: bairrosEnt() }), lista = L.lista;
   if (L.modo !== 'completo') relatar({ codigo: 'cardapio_' + L.modo, detalhe: menu.length + ' itens, mandei ' + lista.length, tamanho: L.tamanho, imagem: !!img });
-  try { const r = await pedirJSON(L.prompt, img ? { images: [img] } : {});
+  try { const r = await pedirJSON(L.prompt, fotos.length ? { images: fotos } : {});
     // a IA responde com o número do item na lista; aqui volta para o id de verdade
     const volta = i => { if (!i) return; const m = lista[+i.id - 1]; i.id = /^\d+$/.test(String(i.id)) && m ? m.id : null; };
     if (r) { (r.pedidos || []).forEach(p => (p.itens || []).forEach(volta)); (r.vendas || []).forEach(volta); }
@@ -481,8 +490,18 @@ async function pdfImagens(f) {
   return { imgs: out, total: doc.numPages };
 }
 // Foto do papel, print, PDF ou texto (.txt/.csv) de um sistema de pedidos
-$('#foto').onchange = async e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+$('#foto').onchange = async e => { const fs = [...(e.target.files || [])]; e.target.value = ''; const f = fs[0]; if (!f) return;
   const nome = String(f.name || '').toLowerCase(), th = $('#thumb');
+  if (fs.length > 1) { // várias fotos/prints/PDFs: viram uma lista de imagens (até 10), lidas de 5 em 5
+    if (!S) { msg('Na demonstração não dá para ler foto. Na sua conta funciona.'); return; }
+    try { msg('Preparando as imagens…'); let imgs = [];
+      for (const x of fs) { if (imgs.length >= 10) break; const nx = String(x.name || '').toLowerCase();
+        if (x.type === 'application/pdf' || nx.endsWith('.pdf')) imgs.push(...(await pdfImagens(x)).imgs); else if (/^image\//.test(x.type) || /\.(jpe?g|png|webp|heic|heif)$/.test(nx)) imgs.push(await encolher(x, 1600)); }
+      const sobra = fs.length > 10 || imgs.length > 10; imgs = imgs.slice(0, 10); if (!imgs.length) { msg('Nenhuma foto ou PDF entre os arquivos escolhidos.'); return; }
+      th.src = URL.createObjectURL(imgs[0]); th.hidden = false; await processar($('#txt').value.trim(), imgs);
+      if (sobra) msg('Li as 10 primeiras imagens. Mande o resto num segundo envio.'); }
+    catch (err) { console.error('fotos', err); $('#interp').disabled = false; $('#interp span').textContent = 'Enviar'; msg('Não consegui abrir uma das imagens. Tente mandar uma por vez.'); }
+    return; }
   try {
     if (/^text\/|csv/.test(f.type) || /\.(txt|csv)$/.test(nome)) { const tx = (await f.text()).slice(0, 8000).trim(); if (!tx) { msg('O arquivo está vazio.'); return; }
       $('#txt').value = tx; th.hidden = true; await processar(tx, null); return; }
@@ -513,8 +532,9 @@ async function processar(t, img) {
   const btn = $('#interp'), bl = btn.querySelector('span'); btn.disabled = true; bl.textContent = img ? 'Lendo o papel…' : 'Somando…';
   msg(img ? 'Lendo o papel… (leva alguns segundos)' : 'Somando…');
   const imgs = Array.isArray(img) ? img : img ? [img] : []; let r = null;
-  if (imgs.length > 1) { const rs = [];
-    for (let i = 0; i < imgs.length; i++) { msg(`Lendo a página ${i + 1} de ${imgs.length}… (leva alguns segundos)`); const x = await ia(t, imgs[i]).catch(() => null); if (x) rs.push(x); }
+  if (imgs.length > 1) { const rs = [], lotes = []; for (let i = 0; i < imgs.length; i += 5) lotes.push(imgs.slice(i, i + 5));
+    // até 5 fotos vão juntas numa leitura só (o cardápio é pago uma vez); mais que isso, em partes
+    for (let i = 0; i < lotes.length; i++) { msg(`Lendo ${imgs.length} imagens${lotes.length > 1 ? ` (parte ${i + 1} de ${lotes.length})` : ''}… (leva alguns segundos)`); const x = await ia(t, lotes[i].length > 1 ? lotes[i] : lotes[i][0]).catch(() => null); if (x) rs.push(x); }
     if (rs.length) r = { data: rs[0].data, pedidos: rs.flatMap(x => Array.isArray(x.pedidos) ? x.pedidos : [{ itens: x.vendas || [] }]), despesas: rs.flatMap(x => x.despesas || []) }; }
   else r = await ia(t, imgs[0] || null).catch(() => null);
   const viaIA = !!r; bl.textContent = 'Enviar';
