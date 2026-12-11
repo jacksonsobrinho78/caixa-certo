@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v55'; // acompanhe o número do sw.js
+const VERSAO = 'v56'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -317,14 +317,15 @@ function render() {
     (menu.length - comC.length ? `${menu.length - comC.length} item(ns) ainda sem custo — preencha no cardápio.` : '');
   const antes = (w, v) => (+w.ts || 0) <= (+v.ts || 0) && !(w.ts === v.ts && w.id > v.id);
   const rep2 = new Set(V.filter(v => { const n = numP(v.rot || v.mesa), s = sigV(v), comNome = !!nm(v.rot || v.mesa);
-    return V.some(w => w.id !== v.id && w.data === v.data && antes(w, v) && ((n && numP(w.rot || w.mesa) === n) || (s && sigV(w) === s && (comNome || (+v.ts || 0) - (+w.ts || 0) < 20 * 60000)))); }).map(v => v.id));
+    return V.some(w => w.id !== v.id && w.data === v.data && antes(w, v) && ((n && numP(w.rot || w.mesa) === n) || (s && sigV(w) === s && (comNome || (+v.ts || 0) - (+w.ts || 0) < 20 * 60000))
+      || (comNome && simNome(v.rot || v.mesa, w.rot || w.mesa) && pertoV(valCard(v), valCard(w))))); }).map(v => v.id));
   // Lista de vendas: nome do cliente e horário, a mais nova em cima, separada por dia
   const hora = t => t ? new Date(+t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
   const nomeV = v => v.rot || v.mesa || (v.tipo === 'entrega' || v.bairro ? 'Entrega ' + (v.bairro || '') : 'Balcão');
   const qr = String($('#busca').value || '').trim().replace(/^r\$\s*/i, ''), q = nm(qr), qv = /,/.test(qr) ? qr.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(qr) ? qr.replace(/\./g, '') : qr, achaH = h => !q || nm(h.n + ' ' + h.t + ' ' + (h.x || '')).includes(q) || (/^\d+(\.\d+)?$/.test(qv) && Math.abs(Math.abs(h.val) - +qv) < 0.005);
   const pgV = v => Object.entries(v.pagamento || {}).filter(([, x]) => +x > 0).map(([k]) => PAGN[k] || k).join(' + ');
   const H = [...V.map(v => ({ k: 'vendas', id: v.id, rep: rep2.has(v.id), data: v.data, ts: +v.ts || 0, n: nomeV(v),
-      t: (v.itens || []).filter(i => !ehTaxa(i.nome)).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), x: [v.bairro && (v.rot || v.mesa) ? v.bairro : '', (() => { const tx = (v.itens || []).filter(i => ehTaxa(i.nome)).reduce((s, i) => s + (+i.qtd || 0) * (+i.preco || 0), 0); return tx ? '+ entrega ' + brl(tx) : ''; })(), (v.tipo === 'entrega' || v.bairro) && motoboys().length > 1 ? '🛵 ' + motoDe(v.moto || 'm1').nome : '', pgV(v)].filter(Boolean).join(' · '), val: sumV(v), sc: SC[v.sc] ? SC[v.sc] + ' · sem cobrança (cardápio ' + brl(valCard(v)) + ')' : '' })),
+      t: (v.itens || []).filter(i => !ehTaxa(i.nome)).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), x: [v.bairro && (v.rot || v.mesa) ? v.bairro : '', (() => { const tx = (v.itens || []).filter(i => ehTaxa(i.nome)).reduce((s, i) => s + (+i.qtd || 0) * (+i.preco || 0), 0); return tx ? '+ entrega ' + brl(tx) : ''; })(), (v.tipo === 'entrega' || v.bairro) ? '🛵 ' + motoDe(v.moto || 'm1').nome : '', pgV(v)].filter(Boolean).join(' · '), val: sumV(v), sc: SC[v.sc] ? SC[v.sc] + ' · sem cobrança (cardápio ' + brl(valCard(v)) + ')' : '' })),
     ...D.map(x => ({ k: 'despesas', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Despesa', t: fixCat(x.tipo) + (x.descricao ? ' – ' + x.descricao : ''), val: -(+x.valor || 0) })),
     ...M.map(x => ({ k: 'motodias', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Motoboy do dia', t: 'diária, iFood e entregas', val: -mTot(x) }))]
     .filter(h => (DONO || h.k === 'vendas') && achaH(h)).sort((x, y) => String(y.data).localeCompare(String(x.data)) || y.ts - x.ts).slice(0, 300);
@@ -731,6 +732,15 @@ const sigItens = its => (its || []).filter(i => +i.qtd > 0 && String(i.nome || '
 const sigV = v => sigItens(v.itens) ? nm(v.mesa || v.rot || '') + '|' + sigItens(v.itens) : '';
 // Número do pedido no nome (ex.: "#1234", "Pedido 1234", "Ped. 87"): o mesmo número no mesmo dia é repetido, a qualquer hora
 const numP = s => { const m = String(s || '').match(/#\s*(\d{2,})|\b(?:pedido|ped|n[º°o]?)\.?\s*(\d{2,})|\b(\d{4,})\b/i); return m ? (m[1] || m[2] || m[3]).replace(/^0+(?=\d)/, '') : ''; };
+// Nome parecido: igual, um contém o outro ("Mesa 3 Marlon" / "Marlon"), ou 1-2 letras de diferença ("Taize"/"Taise", "Geraldo"/"Gerado").
+// Números diferentes nunca são o mesmo ("Mesa 2" ≠ "Mesa 3"). Valor parecido: até R$ 2 ou 8% de diferença.
+function simNome(a, b) { const A = nm(a), B = nm(b); if (!A || !B) return false;
+  const na = (A.match(/\d+/g) || []).join(','), nb = (B.match(/\d+/g) || []).join(','); if (na && nb && na !== nb) return false;
+  if (A === B || (A.length >= 4 && B.includes(A)) || (B.length >= 4 && A.includes(B))) return true;
+  const fa = A.replace(/\bmesa\b/g, '').trim().split(' ')[0] || '', fb = B.replace(/\bmesa\b/g, '').trim().split(' ')[0] || '';
+  if (fa.length >= 4 && fb.length >= 4 && lev(fa, fb) <= (Math.min(fa.length, fb.length) >= 6 ? 2 : 1)) return true;
+  return Math.min(A.length, B.length) >= 5 && lev(A, B) <= 2; }
+const pertoV = (x, y) => Math.abs(x - y) <= Math.max(2, 0.08 * Math.max(x, y)) && Math.max(x, y) > 0;
 const sigP = p => { const it = sigItens(p.itens.concat(p.ent && +p.ent.taxa > 0 ? [{ nome: `Taxa de entrega (${p.ent.bairro})`, qtd: 1 }] : []));
   return it && sigItens(p.itens) ? nm(p.rot) + '|' + it : ''; };
 function repetidoDe(p, pi) {
@@ -743,6 +753,8 @@ function repetidoDe(p, pi) {
   if (vn) return 'Parece repetido: o pedido ' + n + ' já foi lançado (' + quando(vn) + ').';
   const v = outras.find(v => sigV(v) === sg && (comNome || Date.now() - (+v.ts || 0) < 40 * 60000));
   if (v) return 'Parece repetido: igual ao pedido lançado ' + quando(v) + (v.rot || v.mesa ? ' (' + (v.rot || v.mesa) + ')' : '') + '.';
+  const vp = comNome && outras.find(v => simNome(p.rot, v.rot || v.mesa) && pertoV(tP(p), valCard(v)));
+  if (vp) return 'Parece repetido: parecido com o pedido de ' + (vp.rot || vp.mesa) + ' (' + brl(valCard(vp)) + ') lançado ' + quando(vp) + '.';
   const j = pend.pedidos.findIndex(q => sigP(q) === sg || (n && numP(q.rot) === n));
   return j > -1 && j < pi ? 'Parece repetido: igual ao pedido ' + (j + 1) + ' desta conferência.' : '';
 }
@@ -868,7 +880,7 @@ async function salvar(btn, auto) {
   if (!util.length && (auto || ultimo || vid)) $('#prev').innerHTML = `<div class="okbox">${resumo}${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
   if (util.length) $('#prev').innerHTML = `<div class="okbox">${resumo}${util.map((p, i) => { const tr = trocoDe(p), nome = p.rot || (p.ent ? p.ent.bairro : 'Pedido ' + (i + 1));
     return `<div class="okp"><span><b>${esc(nome)}</b> · ${brl(tP(p))}${tr != null ? `<small>${tr >= 0 ? 'Troco: <b>' + brl(tr) + '</b>' : 'Falta ' + brl(-tr)} (paga com ${brl(p.pagaCom)})</small>` : ''}</span>
-      ${p.ent && p.vref && motoboys().length > 1 ? `<div class="mopc"><span>Quem levou?</span>${motoboys().map(m => `<button class="mini" data-mv="${esc(p.vref)}" data-mo="${esc(m.id)}" aria-pressed="${m.id === p.moto}">${esc(m.nome)}${m.sp ? ' <small>(sem repasse)</small>' : ''}</button>`).join('')}</div>` : ''}</div>`; }).join('')}
+      ${p.ent && p.vref ? `<div class="mopc"><span>🛵 Quem levou?</span>${motoboys().map(m => `<button class="mini" data-mv="${esc(p.vref)}" data-mo="${esc(m.id)}" aria-pressed="${m.id === p.moto}">${esc(m.nome)}${m.sp ? ' <small>(sem repasse)</small>' : ''}</button>`).join('')}</div>` : ''}</div>`; }).join('')}
     ${desf}<button class="gho mini" data-fechaok style="margin-top:8px">Fechar</button></div>`;
 }
 const ehMesa = p => !p.ent && !!p.rot && (/^mesa\s*\d+$/i.test(meNomeDe(p.rot)) || !!meDe(meId(meNomeDe(p.rot))));
