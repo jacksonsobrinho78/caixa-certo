@@ -3,6 +3,17 @@
 // IA pela função "ler" e microfone do navegador.
 (function () {
 const $ = s => document.querySelector(s);
+// ---------- campos de valor em reais ----------
+// Valor aceita vírgula ou ponto ("12,50", "12.50", "1.234,50") e zero aparece vazio.
+const numBR = v => { let t = String(v == null ? '' : v).trim().replace(/[^\d.,-]/g, ''); if (!t) return 0;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); else if ((t.match(/\./g) || []).length > 1) t = t.replace(/\./g, '');
+  const n = parseFloat(t); return isFinite(n) ? n : 0; };
+const vBR = n => !+n ? '' : +n % 1 ? (+n).toFixed(2).replace('.', ',') : String(+n);
+// Os campos marcados com data-rs mostram "7,50" para a pessoa, mas o resto do app lê "7.5" pelo .value de sempre.
+(() => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  Object.defineProperty(HTMLInputElement.prototype, 'value', { configurable: true, enumerable: d.enumerable,
+    get() { const v = d.get.call(this); if (!this.dataset || !('rs' in this.dataset) || String(v).trim() === '') return v; return String(numBR(v)); },
+    set(x) { if (!this.dataset || !('rs' in this.dataset)) return d.set.call(this, x); d.set.call(this, x == null || x === '' ? '' : vBR(numBR(x))); } }); })();
 const CFG = window.CONFIG || {};
 const PROD = CFG.NOME_PRODUTO || 'Bateu Caixa';
 document.title = PROD;
@@ -277,8 +288,8 @@ function renderMenu() {
   if ($('#menu').contains(document.activeElement) || $('#menu').querySelector('tr.sujo')) return;
   $('#menu').innerHTML = menu.length ? menu.map(m => `<tr data-id="${esc(m.id)}"><td><input data-f="nome" value="${esc(m.nome)}" aria-label="Nome"></td>
     <td><select data-f="cat" aria-label="Tipo">${Object.entries(CATS).map(([k, v]) => `<option value="${k}"${m.cat === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td>
-    <td><span class="ml">Preço</span><input data-f="preco" type="number" step="0.01" inputmode="decimal" value="${esc(m.preco)}" style="width:90px" aria-label="Preço"></td>
-    <td><span class="ml">Custo</span><input data-f="custo" type="number" step="0.01" inputmode="decimal" value="${cst(m) || ''}" placeholder="0,00" style="width:90px" aria-label="Custo"></td>
+    <td><span class="ml">Preço</span><input data-f="preco" type="text" inputmode="decimal" autocomplete="off" data-rs placeholder="0,00" value="${vBR(m.preco)}" style="width:90px" aria-label="Preço"></td>
+    <td><span class="ml">Custo</span><input data-f="custo" type="text" inputmode="decimal" autocomplete="off" data-rs value="${vBR(cst(m))}" placeholder="0,00" style="width:90px" aria-label="Custo"></td>
     <td><button class="del" data-del="cardapio/${esc(m.id)}" aria-label="Apagar item">×</button></td></tr>`).join('') : '<tr><td colspan="5" class="mut">Cardápio vazio — adicione seus itens' + (S ? ' ou leia de uma foto do cardápio' : '') + '.</td></tr>';
 }
 // Cardápio: mudar um item marca a linha; só grava no botão "Salvar cardápio"
@@ -588,10 +599,6 @@ function repetidoDe(p, pi) {
   const j = pend.pedidos.findIndex(q => sigP(q) === sg);
   return j > -1 && j < pi ? 'Parece repetido: igual ao pedido ' + (j + 1) + ' desta conferência.' : '';
 }
-const numBR = v => { let t = String(v == null ? '' : v).trim().replace(/[^\d.,-]/g, ''); if (!t) return 0;
-  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); else if ((t.match(/\./g) || []).length > 1) t = t.replace(/\./g, '');
-  const n = parseFloat(t); return isFinite(n) ? n : 0; };
-const vBR = n => !+n ? '' : +n % 1 ? (+n).toFixed(2).replace('.', ',') : String(+n);
 const itemVazio = () => ({ nome: '', cat: 'outro', qtd: 1, preco: 0, novo: true });
 function renderPrev() {
   const P = $('#prev'); if (!pend) { P.innerHTML = ''; return; }
@@ -1130,7 +1137,7 @@ $('#mSel').addEventListener('change', e => { trocaDia(); mSel = e.target.value; 
 let cMot = [];
 function renderMot() { if ($('#cMot').contains(document.activeElement)) return; cMot = motoboys().map(m => ({ id: m.id, nome: String(m.nome), zap: String(m.zap || ''), diaria: +m.diaria || 0 })); drawMot(); }
 function drawMot() { $('#cMot').innerHTML = cMot.map((m, i) => `<div class="mot"><label>Nome<input data-mo="${i}" data-f="nome" value="${esc(m.nome)}" placeholder="Ex.: João"></label><button class="x" data-mx="${i}" style="align-self:end" aria-label="Tirar ${esc(m.nome || 'motoboy')}">×</button>
-  <div class="mz"><label>WhatsApp (com DDD)<input data-mo="${i}" data-f="zap" type="tel" inputmode="tel" autocomplete="off" value="${esc(m.zap)}" placeholder="48 99999-9999"></label><label>Diária R$<input data-mo="${i}" data-f="diaria" type="number" step="0.01" inputmode="decimal" value="${m.diaria}"></label></div></div>`).join(''); }
+  <div class="mz"><label>WhatsApp (com DDD)<input data-mo="${i}" data-f="zap" type="tel" inputmode="tel" autocomplete="off" value="${esc(m.zap)}" placeholder="48 99999-9999"></label><label>Diária R$<input data-mo="${i}" data-f="diaria" type="text" inputmode="decimal" autocomplete="off" data-rs placeholder="0,00" value="${vBR(m.diaria)}"></label></div></div>`).join(''); }
 $('#cMot').addEventListener('input', e => { const t = e.target; if (t.dataset.mo === undefined) return; const m = cMot[+t.dataset.mo]; m[t.dataset.f] = t.dataset.f === 'diaria' ? (+t.value || 0) : t.value; });
 $('#cMot').addEventListener('click', e => { const b = e.target.closest('[data-mx]'); if (!b) return; if (cMot.length < 2) { $('#cMMsg').textContent = 'Precisa ter pelo menos um motoboy.'; return; } cMot.splice(+b.dataset.mx, 1); drawMot(); });
 $('#cMAdd').onclick = () => { cMot.push({ id: 'm' + Date.now().toString(36), nome: '', zap: '', diaria: 0 }); drawMot(); const l = $('#cMot').querySelector('.mot:last-child input'); if (l) l.focus(); };
@@ -1145,7 +1152,7 @@ $('#cMSal').onclick = async () => { const st = $('#cMMsg'); st.textContent = '';
   $('#cMSal').disabled = false; };
 let cEdit = [];
 function renderCfg() { if ($('#cBai').contains(document.activeElement)) return; cEdit = mcfg.bairros.map(b => ({ nome: String(b.nome), taxa: +b.taxa || 0, repasse: rep(b) })); drawCfg(); }
-function drawCfg() { $('#cBai').innerHTML = cEdit.map((b, i) => `<tr><td><input data-c="${i}" data-f="nome" value="${esc(b.nome)}" aria-label="Bairro" style="min-width:0;width:100%"></td><td><input data-c="${i}" data-f="taxa" type="number" step="0.01" inputmode="decimal" value="${b.taxa}" style="width:62px" aria-label="Cobra do cliente em ${esc(b.nome)}"></td><td><input data-c="${i}" data-f="repasse" type="number" step="0.01" inputmode="decimal" value="${b.repasse}" style="width:62px" aria-label="Repasse ao motoboy em ${esc(b.nome)}"></td><td><button class="x" data-cx="${i}" aria-label="Tirar bairro">×</button></td></tr>`).join(''); }
+function drawCfg() { $('#cBai').innerHTML = cEdit.map((b, i) => `<tr><td><input data-c="${i}" data-f="nome" value="${esc(b.nome)}" aria-label="Bairro" style="min-width:0;width:100%"></td><td><input data-c="${i}" data-f="taxa" type="text" inputmode="decimal" autocomplete="off" data-rs placeholder="0" value="${vBR(b.taxa)}" style="width:62px" aria-label="Cobra do cliente em ${esc(b.nome)}"></td><td><input data-c="${i}" data-f="repasse" type="text" inputmode="decimal" autocomplete="off" data-rs placeholder="0" value="${vBR(b.repasse)}" style="width:62px" aria-label="Repasse ao motoboy em ${esc(b.nome)}"></td><td><button class="x" data-cx="${i}" aria-label="Tirar bairro">×</button></td></tr>`).join(''); }
 $('#cBai').addEventListener('input', e => { const t = e.target; if (t.dataset.c === undefined) return; const b = cEdit[+t.dataset.c]; b[t.dataset.f] = t.dataset.f === 'nome' ? t.value : (+t.value || 0); });
 $('#cBai').addEventListener('click', e => { const b = e.target.closest('[data-cx]'); if (!b) return; cEdit.splice(+b.dataset.cx, 1); drawCfg(); });
 $('#cAdd').onclick = () => { cEdit.push({ nome: '', taxa: 0, repasse: 0 }); drawCfg(); const l = $('#cBai').querySelector('tr:last-child input'); if (l) l.focus(); };
