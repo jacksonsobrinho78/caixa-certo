@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v51'; // acompanhe o número do sw.js
+const VERSAO = 'v52'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -592,6 +592,12 @@ async function encolher(f, lado) {
   if (f.type === 'image/jpeg' && f.size < 3e6) return f; // sem canvas: manda a original, se for JPEG pequeno
   throw new Error('não consegui preparar a foto');
 }
+// Rede de segurança quando a leitura não reconhece um item: só junta se, tirando palavras que não mudam o produto
+// ("prensado", "c/", "com", "de"...), sobram exatamente as mesmas palavras e só um item do cardápio combina.
+// Ex.: "Dog Frango com Queijo" = "Dog Frango Prensado c/ Queijo". Nunca junta sabor diferente (cheddar ≠ queijo).
+const NEUTRO = new Set(['prensado', 'prensada', 'c', 'com', 'de', 'do', 'da', 'no', 'na', 'tradicional']);
+const chaveItem = s => [...new Set(nm(s).split(' ').filter(Boolean).map(w => w === 'xis' ? 'x' : w).filter(w => !NEUTRO.has(w)))].sort().join(' ');
+function mesmoItem(nome) { const k = chaveItem(nome); if (!k) return null; const l = menu.filter(m => m.nome && chaveItem(m.nome) === k); return l.length === 1 ? l[0] : null; }
 async function processar(t, img) {
   const btn = $('#interp'), bl = btn.querySelector('span'); btn.disabled = true; bl.textContent = img ? 'Lendo o papel…' : 'Somando…';
   msg(img ? 'Lendo o papel… (leva alguns segundos)' : 'Somando…');
@@ -605,7 +611,7 @@ async function processar(t, img) {
   if (!r && img) { btn.disabled = false; msg(!S ? 'Na demonstração não dá para ler foto. Na sua conta funciona.' : ERR_IA[ultErr] || 'Não consegui ler a foto. Tente com mais luz e o papel reto, ou digite.'); return; }
   if (!r) r = localPedidos(t); btn.disabled = false;
   const byId = Object.fromEntries(menu.map(m => [m.id, m]));
-  const mapIt = v => { const m = (v.id && byId[v.id]) || menu.find(x => nm(x.nome) === nm(v.nome));
+  const mapIt = v => { const m = (v.id && byId[v.id]) || menu.find(x => nm(x.nome) === nm(v.nome)) || mesmoItem(v.nome);
     return m ? { nome: m.nome, cat: m.cat || 'outro', qtd: +v.qtd || 0, preco: +m.preco || 0, novo: false } : (() => { const q = String(v.nome || 'Item').match(/^(\d{1,2})\s*x?\s+(.+)$/i), nome = q ? q[2] : String(v.nome || 'Item'), mm = q && acharItem(nome);
       if (mm) return { nome: mm.nome, cat: mm.cat || 'outro', qtd: (+v.qtd || 1) * +q[1], preco: +mm.preco || 0, novo: false };
       return { nome, cat: CATS[v.categoria] ? v.categoria : 'outro', qtd: (+v.qtd || 1) * (q ? +q[1] : 1), preco: +v.preco || 0, novo: true }; })(); };
