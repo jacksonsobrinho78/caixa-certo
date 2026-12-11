@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v53'; // acompanhe o número do sw.js
+const VERSAO = 'v54'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -1043,6 +1043,10 @@ function abRender() {
   if (a) info = `<b>Caixa aberto</b> ${a.id === hoje() ? 'hoje' : 'ontem'} às ${hora(a.abertura.ts)}${a.abertura.por ? ' por ' + esc(a.abertura.por) : ''} · troco ${brl(a.abertura.troco)}${a.abertura.corrigidoTs ? ` <small class="mut">(corrigido${a.abertura.corrigidoPor ? ' por ' + esc(a.abertura.corrigidoPor) : ''}; era ${brl(a.abertura.original)})</small>` : ''}`;
   else if (fechado(fh)) info = `<b>Caixa de hoje fechado</b>${fh.fechadoTs ? ' às ' + hora(fh.fechadoTs) : ''} ✔`;
   else if (fechado(fo) && fo.fechadoTs && Date.now() - fo.fechadoTs < 8 * 36e5) { info = `<b>Caixa de ontem fechado</b> às ${hora(fo.fechadoTs)} ✔`; novo = true; }
+  // Caixa de ontem ainda aberto depois das 6h: os lançamentos voltam para hoje, com atalho para lançar em ontem
+  const ontemTarde = a && a.id === ontem() && new Date().getHours() >= 6;
+  const vaiOntem = ontemTarde && dtMexido && $('#dt').value === a.id;
+  if (ontemTarde) { info += `<br><small>O caixa de ontem (${br(a.id)}) ainda não foi fechado. Os lançamentos estão indo para <b>${vaiOntem ? 'ontem' : 'hoje'}</b>.</small> <button class="gho mini" id="abOntem" type="button">${vaiOntem ? 'Lançar em hoje' : 'Lançar pedido de ontem'}</button>`; novo = true; }
   const form = !!abModo || !info;
   $('#ab').hidden = false; $('#abFora').hidden = !form; $('#abDentro').hidden = form; $('#ab').classList.toggle('on', !form);
   $('#abInfo').innerHTML = info; $('#abCor').hidden = !a; $('#abNovo').hidden = !novo;
@@ -1053,13 +1057,15 @@ function abRender() {
   if (form && document.activeElement !== $('#abTr') && $('#abTr').value === '') $('#abTr').value = abModo === 'cor' && a ? a.abertura.troco : (trocoPad || '');
   // O dia do caixa aberto vira o dia padrão dos lançamentos e do fechamento
   const dia = a ? a.id : hoje();
-  if (!dtMexido) $('#dt').value = dia;
+  if (!dtMexido) $('#dt').value = ontemTarde ? hoje() : dia;
   if (!fDtMexido && $('#fDt').value !== dia) { $('#fDt').value = dia; setTimeout(() => fLoad(true)); }
 }
 const abModoSet = m => { abModo = m; $('#abTr').value = ''; abGLimpa(); $('#abMsg').textContent = ''; abRender(); if (m) $('#abTr').focus(); };
 $('#abCor').onclick = () => abModoSet('cor');
 $('#abNovo').onclick = () => abModoSet('novo');
 $('#abNao').onclick = () => abModoSet(null);
+$('#abInfo').addEventListener('click', e => { if (!e.target.closest('#abOntem')) return; dtMexido = true;
+  $('#dt').value = $('#dt').value === ontem() ? hoje() : ontem(); $('#dt').dispatchEvent(new Event('change')); abRender(); msg('Lançamentos indo para ' + ($('#dt').value === hoje() ? 'hoje' : 'ontem (' + br(ontem()) + ')') + '.'); });
 // Dono: apagar a abertura (abriu no dia errado ou sem querer). O que já foi lançado no fechamento continua.
 $('#abDel').onclick = async () => {
   const a = caixaAberto(); if (!a || !DONO) return;
