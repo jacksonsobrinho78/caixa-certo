@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v52'; // acompanhe o número do sw.js
+const VERSAO = 'v53'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -324,7 +324,7 @@ function render() {
   const qr = String($('#busca').value || '').trim().replace(/^r\$\s*/i, ''), q = nm(qr), qv = /,/.test(qr) ? qr.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(qr) ? qr.replace(/\./g, '') : qr, achaH = h => !q || nm(h.n + ' ' + h.t + ' ' + (h.x || '')).includes(q) || (/^\d+(\.\d+)?$/.test(qv) && Math.abs(Math.abs(h.val) - +qv) < 0.005);
   const pgV = v => Object.entries(v.pagamento || {}).filter(([, x]) => +x > 0).map(([k]) => PAGN[k] || k).join(' + ');
   const H = [...V.map(v => ({ k: 'vendas', id: v.id, rep: rep2.has(v.id), data: v.data, ts: +v.ts || 0, n: nomeV(v),
-      t: (v.itens || []).filter(i => !ehTaxa(i.nome)).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), x: [v.bairro && (v.rot || v.mesa) ? v.bairro : '', (v.tipo === 'entrega' || v.bairro) && motoboys().length > 1 ? '🛵 ' + motoDe(v.moto || 'm1').nome : '', pgV(v)].filter(Boolean).join(' · '), val: sumV(v), sc: SC[v.sc] ? SC[v.sc] + ' · sem cobrança (cardápio ' + brl(valCard(v)) + ')' : '' })),
+      t: (v.itens || []).filter(i => !ehTaxa(i.nome)).map(i => (+i.qtd || 0) + ' ' + i.nome).join(', '), x: [v.bairro && (v.rot || v.mesa) ? v.bairro : '', (() => { const tx = (v.itens || []).filter(i => ehTaxa(i.nome)).reduce((s, i) => s + (+i.qtd || 0) * (+i.preco || 0), 0); return tx ? '+ entrega ' + brl(tx) : ''; })(), (v.tipo === 'entrega' || v.bairro) && motoboys().length > 1 ? '🛵 ' + motoDe(v.moto || 'm1').nome : '', pgV(v)].filter(Boolean).join(' · '), val: sumV(v), sc: SC[v.sc] ? SC[v.sc] + ' · sem cobrança (cardápio ' + brl(valCard(v)) + ')' : '' })),
     ...D.map(x => ({ k: 'despesas', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Despesa', t: fixCat(x.tipo) + (x.descricao ? ' – ' + x.descricao : ''), val: -(+x.valor || 0) })),
     ...M.map(x => ({ k: 'motodias', id: x.id, data: x.data, ts: +x.ts || 0, n: 'Motoboy do dia', t: 'diária, iFood e entregas', val: -mTot(x) }))]
     .filter(h => (DONO || h.k === 'vendas') && achaH(h)).sort((x, y) => String(y.data).localeCompare(String(x.data)) || y.ts - x.ts).slice(0, 300);
