@@ -1171,7 +1171,7 @@ $('#mCalc').onclick = async () => {
   $('#mTxt').value = ''; agenda();
 };
 // ---------- abas do caixa (Lançar, Vendas, Gaveta; Resumo e Cardápio só para o dono) ----------
-let aba = sessionStorage.getItem('bc-aba') || 'lanc';
+let aba = 'vend'; // o app sempre abre na lista de vendas
 function mostraAba(a) {
   if (!DONO && (a === 'res' || a === 'card')) a = 'lanc';
   aba = a; sessionStorage.setItem('bc-aba', a);
