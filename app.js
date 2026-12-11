@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v49'; // acompanhe o número do sw.js
+const VERSAO = 'v50'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -353,6 +353,28 @@ function mnChips() {
 }
 $('#mnCh').onclick = e => { const b = e.target.closest('[data-mf]'); if (!b) return; mnF = b.dataset.mf; mnChips(); mnFiltra(); };
 $('#mnQ').oninput = () => mnFiltra();
+// Mudar preço por comando ("X-Salada agora é 20; coca lata 6,50"): sem IA (grátis). Só preenche a tabela; quem grava é o "Salvar cardápio".
+function lerPrecos(txt) {
+  const out = [], re = /([^;,\n]+?)\s*(?:\b(?:agora|vai|passa|passou)\b\s*)?(?:\b(?:é|e|custa|custar|custando|fica|ficar|por|para|pra|a ser|ser)\b\s*|[=:]\s*)*(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)(?:\s*(?:reais|real|conto|pila))?(?:\s+e\s+(\d{1,2})(?:\s*centavos)?)?(?=\s*(?:$|[;,\n]|\s+e\s+(?!\d)))/gi;
+  let m; while ((m = re.exec(txt))) {
+    const nome = m[1].replace(/^\s*(?:e\s+)?(?:(?:muda|mudar|altera|alterar|coloca|colocar|troca|trocar|bota|botar|põe|poe)\s+)?(?:o\s+)?(?:pre[çc]o\s+)?(?:d[oa]s?\s+)?/i, '').trim();
+    let v = parseFloat(m[2].replace(',', '.')); if (m[3]) v = Math.floor(v) + (+m[3]) / (m[3].length === 1 ? 10 : 100);
+    if (nome) out.push({ nome, v: Math.round(v * 100) / 100, it: acharItem(nome) });
+  }
+  return out;
+}
+let mnCmdL = [];
+$('#mnCmd').addEventListener('input', () => { const t = $('#mnCmd').value.trim(); mnCmdL = t ? lerPrecos(t) : [];
+  if (!t) { $('#mnCmdR').innerHTML = ''; return; }
+  if (!mnCmdL.length) { $('#mnCmdR').innerHTML = '<p class="mut">Escreva o item e o preço novo, por exemplo: X-Salada agora é 20.</p>'; return; }
+  const ok = mnCmdL.filter(x => x.it);
+  $('#mnCmdR').innerHTML = '<ul>' + mnCmdL.map(x => x.it ? `<li><span>${esc(x.it.nome)}</span><span class="num">${brl(x.it.preco)} → <b>${brl(x.v)}</b></span></li>` : `<li><span>Não achei no cardápio: <b>${esc(x.nome)}</b></span><span class="mut">confira o nome</span></li>`).join('') + '</ul>'
+    + (ok.length ? `<button class="sec" id="mnCmdA" type="button">Pôr ${ok.length === 1 ? 'esse preço' : 'esses ' + ok.length + ' preços'} na tabela</button>` : ''); });
+$('#mnCmdR').addEventListener('click', e => { if (!e.target.closest('#mnCmdA')) return; let n = 0;
+  mnCmdL.filter(x => x.it).forEach(x => { const tr = $('#menu').querySelector(`tr[data-id="${CSS.escape(x.it.id)}"]`); if (!tr) return;
+    tr.querySelector('[data-f=preco]').value = vBR(x.v); tr.classList.add('sujo'); n++; });
+  mnSujo(); mnFiltra(); $('#mnCmd').value = ''; $('#mnCmdR').innerHTML = `<p class="mut">${n} preço${n === 1 ? '' : 's'} na tabela, marcado${n === 1 ? '' : 's'} em amarelo. Confira e toque em <b>Salvar cardápio</b>.</p>`;
+  $('#mnSal').scrollIntoView({ block: 'center', behavior: 'smooth' }); });
 function renderMenu() {
   mnChips(); setTimeout(mnFiltra);
   if ($('#menu').contains(document.activeElement) || $('#menu').querySelector('tr.sujo')) return;
@@ -1663,7 +1685,7 @@ async function meFecharConta() {
 
 // ---------- voz (microfone do navegador, grátis) ----------
 // Cada caixa de texto com microfone: [botão, texto do botão, onde aparece o que está sendo ouvido]
-const MIC = { meTxt: ['#meMic', '#meMic span', '#mePart'], txt: ['#mic', '#micL', '#part'], mTxt: ['#mMic', '#mMic span', '#mPart'], abG: ['#abGM', '#abGM span', '#abGP'], fG: ['#fGM', '#fGM span', '#fGP'], vTxt: ['#vMic', '#vMic span', '#vPart'] };
+const MIC = { mnCmd: ['#mnCmdM', '#mnCmdM span', '#mnCmdP'], meTxt: ['#meMic', '#meMic span', '#mePart'], txt: ['#mic', '#micL', '#part'], mTxt: ['#mMic', '#mMic span', '#mPart'], abG: ['#abGM', '#abGM span', '#abGP'], fG: ['#fGM', '#fGM span', '#fGP'], vTxt: ['#vMic', '#vMic span', '#vPart'] };
 let dAlvo = 'txt';
 const falar = alvo => () => { if (!DI) return; if (listening) { DI.stop(); return; } dAlvo = alvo;
   DI.start().catch(() => { Object.values(MIC).forEach(m => { $(m[0]).hidden = true; }); msg('Microfone não liberado — use o microfone do teclado.'); }); };
