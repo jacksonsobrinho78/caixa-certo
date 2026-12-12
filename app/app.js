@@ -21,7 +21,7 @@ document.querySelectorAll('.nomeProd').forEach(e => { e.textContent = PROD; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let sb = null, iniciado = false;
-const VERSAO = 'v56'; // acompanhe o número do sw.js
+const VERSAO = 'v57'; // acompanhe o número do sw.js
 const tela = t => { ['carregando', 'telaLogin', 'telaLoja', 'app'].forEach(id => { $('#' + id).hidden = id !== t; }); };
 const lgAviso = t => { $('#lgAviso').textContent = t; };
 const brD = s => { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : s; };
@@ -1347,13 +1347,15 @@ function filtraMoto() { mdias = mdiasAll.filter(x => motoV(x) === mSel); mpags =
 function renderMSel() { const l = motoboys(), v = localStorage.getItem('bc-moto-aba'); if (!l.some(m => m.id === mSel)) mSel = l.some(m => m.id === v) ? v : l[0].id;
   $('#mSelL').hidden = l.length < 2; $('#mSel').innerHTML = l.map(m => `<option value="${esc(m.id)}"${m.id === mSel ? ' selected' : ''}>${esc(m.nome)}</option>`).join(''); }
 $('#mSel').addEventListener('change', e => { trocaDia(); mSel = e.target.value; localStorage.setItem('bc-moto-aba', mSel); filtraMoto(); carregaDia(); renderAcerto(); renderRel(); });
-let cMot = [];
-function renderMot() { if ($('#cMot').contains(document.activeElement)) return; cMot = motoboys().map(m => ({ id: m.id, nome: String(m.nome), zap: String(m.zap || ''), diaria: +m.diaria || 0, sp: !!m.sp })); drawMot(); }
+// cMDirty: tem mudança não salva; nada recarrega a lista por cima dela (ex.: saiu do app para pegar o WhatsApp e voltou)
+let cMot = [], cMDirty = false;
+const cMAviso = () => { $('#cMMsg').textContent = '⚠ Falta clicar em "Salvar motoboys" para valer.'; };
+function renderMot() { if (cMDirty || $('#cMot').contains(document.activeElement)) return; cMot = motoboys().map(m => ({ id: m.id, nome: String(m.nome), zap: String(m.zap || ''), diaria: +m.diaria || 0, sp: !!m.sp })); drawMot(); }
 function drawMot() { $('#cMot').innerHTML = cMot.map((m, i) => `<div class="mot"><label>Nome<input data-mo="${i}" data-f="nome" value="${esc(m.nome)}" placeholder="Ex.: João"></label><button class="x" data-mx="${i}" style="align-self:end" aria-label="Tirar ${esc(m.nome || 'motoboy')}">×</button>
   <div class="mz"><label>WhatsApp (com DDD)<input data-mo="${i}" data-f="zap" type="tel" inputmode="tel" autocomplete="off" value="${esc(m.zap)}" placeholder="48 99999-9999"></label><label>Diária R$<input data-mo="${i}" data-f="diaria" type="text" inputmode="decimal" autocomplete="off" data-rs placeholder="0,00" value="${vBR(m.diaria)}"></label></div><label class="chk" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-mo="${i}" data-f="sp"${m.sp ? ' checked' : ''}> Não recebe pelas entregas (ex.: o dono que entrega)</label></div>`).join(''); }
-$('#cMot').addEventListener('input', e => { const t = e.target; if (t.dataset.mo === undefined) return; const m = cMot[+t.dataset.mo]; m[t.dataset.f] = t.dataset.f === 'diaria' ? (+t.value || 0) : t.dataset.f === 'sp' ? t.checked : t.value; if (t.dataset.f === 'sp' && t.checked) { m.diaria = 0; drawMot(); } });
-$('#cMot').addEventListener('click', e => { const b = e.target.closest('[data-mx]'); if (!b) return; if (cMot.length < 2) { $('#cMMsg').textContent = 'Precisa ter pelo menos um motoboy.'; return; } cMot.splice(+b.dataset.mx, 1); drawMot(); });
-$('#cMAdd').onclick = () => { cMot.push({ id: 'm' + Date.now().toString(36), nome: '', zap: '', diaria: 0 }); drawMot(); const l = $('#cMot').querySelector('.mot:last-child input'); if (l) l.focus(); };
+$('#cMot').addEventListener('input', e => { const t = e.target; if (t.dataset.mo === undefined) return; cMDirty = true; cMAviso(); const m = cMot[+t.dataset.mo]; m[t.dataset.f] = t.dataset.f === 'diaria' ? (+t.value || 0) : t.dataset.f === 'sp' ? t.checked : t.value; if (t.dataset.f === 'sp' && t.checked) { m.diaria = 0; drawMot(); } });
+$('#cMot').addEventListener('click', e => { const b = e.target.closest('[data-mx]'); if (!b) return; if (cMot.length < 2) { $('#cMMsg').textContent = 'Precisa ter pelo menos um motoboy.'; return; } cMot.splice(+b.dataset.mx, 1); cMDirty = true; cMAviso(); drawMot(); });
+$('#cMAdd').onclick = () => { cMDirty = true; cMAviso(); cMot.push({ id: 'm' + Date.now().toString(36), nome: '', zap: '', diaria: 0 }); drawMot(); const l = $('#cMot').querySelector('.mot:last-child input'); if (l) l.focus(); };
 $('#cMSal').onclick = async () => { const st = $('#cMMsg'); st.textContent = '';
   const l = cMot.filter(m => m.nome.trim()).map(m => Object.assign({ id: m.id, nome: m.nome.trim().slice(0, 40), zap: m.zap.replace(/[^\d+ ()-]/g, '').trim(), diaria: m.sp ? 0 : +m.diaria || 0 }, m.sp ? { sp: true } : {}));
   if (!l.some(m => !m.sp)) { st.textContent = 'Precisa ter pelo menos um motoboy que recebe pelas entregas.'; return; }
@@ -1361,18 +1363,18 @@ $('#cMSal').onclick = async () => { const st = $('#cMMsg'); st.textContent = '';
   $('#cMSal').disabled = true;
   try { await db.doc('moto/config').set(Object.assign({}, mraw, { diaria: l[0].diaria, bairros: mcfg.bairros, motoboys: l }));
     await salvaGeral({ motoboys: l.map(m => Object.assign({ id: m.id, nome: m.nome, zap: m.zap }, m.sp ? { sp: true } : {})), zapMoto: (l.find(m => !m.sp) || l[0]).zap });
-    st.textContent = l.length + ' motoboy' + (l.length === 1 ? '' : 's') + ' salvo' + (l.length === 1 ? '' : 's') + '.'; }
+    cMDirty = false; renderMot(); st.textContent = l.length + ' motoboy' + (l.length === 1 ? '' : 's') + ' salvo' + (l.length === 1 ? '' : 's') + '.'; }
   catch (e) { st.textContent = 'Não salvou (' + ((e && (e.code || e.message)) || 'erro') + '). Confira a internet; se continuar, saia e entre de novo.'; }
   $('#cMSal').disabled = false; };
-let cEdit = [];
-function renderCfg() { if ($('#cBai').contains(document.activeElement)) return; cEdit = mcfg.bairros.map(b => ({ nome: String(b.nome), taxa: +b.taxa || 0, repasse: rep(b) })); drawCfg(); }
+let cEdit = [], cDirty = false;
+function renderCfg() { if (cDirty || $('#cBai').contains(document.activeElement)) return; cEdit = mcfg.bairros.map(b => ({ nome: String(b.nome), taxa: +b.taxa || 0, repasse: rep(b) })); drawCfg(); }
 function drawCfg() { $('#cBai').innerHTML = cEdit.map((b, i) => `<tr><td><input data-c="${i}" data-f="nome" value="${esc(b.nome)}" aria-label="Bairro" style="min-width:0;width:100%"></td><td><input data-c="${i}" data-f="taxa" type="text" inputmode="decimal" autocomplete="off" data-rs placeholder="0" value="${vBR(b.taxa)}" style="width:62px" aria-label="Cobra do cliente em ${esc(b.nome)}"></td><td><input data-c="${i}" data-f="repasse" type="text" inputmode="decimal" autocomplete="off" data-rs placeholder="0" value="${vBR(b.repasse)}" style="width:62px" aria-label="Repasse ao motoboy em ${esc(b.nome)}"></td><td><button class="x" data-cx="${i}" aria-label="Tirar bairro">×</button></td></tr>`).join(''); }
-$('#cBai').addEventListener('input', e => { const t = e.target; if (t.dataset.c === undefined) return; const b = cEdit[+t.dataset.c]; b[t.dataset.f] = t.dataset.f === 'nome' ? t.value : (+t.value || 0); });
-$('#cBai').addEventListener('click', e => { const b = e.target.closest('[data-cx]'); if (!b) return; cEdit.splice(+b.dataset.cx, 1); drawCfg(); });
-$('#cAdd').onclick = () => { cEdit.push({ nome: '', taxa: 0, repasse: 0 }); drawCfg(); const l = $('#cBai').querySelector('tr:last-child input'); if (l) l.focus(); };
+$('#cBai').addEventListener('input', e => { const t = e.target; if (t.dataset.c === undefined) return; cDirty = true; const b = cEdit[+t.dataset.c]; b[t.dataset.f] = t.dataset.f === 'nome' ? t.value : (+t.value || 0); });
+$('#cBai').addEventListener('click', e => { const b = e.target.closest('[data-cx]'); if (!b) return; cEdit.splice(+b.dataset.cx, 1); cDirty = true; drawCfg(); });
+$('#cAdd').onclick = () => { cDirty = true; cEdit.push({ nome: '', taxa: 0, repasse: 0 }); drawCfg(); const l = $('#cBai').querySelector('tr:last-child input'); if (l) l.focus(); };
 $('#cSal').onclick = async () => { $('#cMsg').textContent = ''; const o = { bairros: cEdit.filter(b => b.nome.trim()).map(b => ({ nome: b.nome.trim(), taxa: +b.taxa || 0, repasse: +b.repasse || 0 })) };
   $('#cSal').disabled = true; try { await db.doc('moto/config').set(Object.assign({}, mraw, o));
-    await salvaGeral({ bairros: o.bairros.map(b => ({ nome: b.nome, taxa: +b.taxa || 0 })) }); $('#cSal').textContent = 'Salvo ✔'; setTimeout(() => { $('#cSal').textContent = 'Salvar tabela'; }, 2000); $('#cMsg').textContent = o.bairros.length + ' bairro' + (o.bairros.length === 1 ? '' : 's') + ' salvo' + (o.bairros.length === 1 ? '' : 's') + '.'; } catch (e) { $('#cSal').textContent = 'Erro – tente de novo'; $('#cMsg').textContent = 'Não salvou (' + ((e && (e.code || e.message)) || 'erro') + '). Confira a internet; se continuar, saia e entre de novo.'; } $('#cSal').disabled = false; };
+    await salvaGeral({ bairros: o.bairros.map(b => ({ nome: b.nome, taxa: +b.taxa || 0 })) }); cDirty = false; renderCfg(); $('#cSal').textContent = 'Salvo ✔'; setTimeout(() => { $('#cSal').textContent = 'Salvar tabela'; }, 2000); $('#cMsg').textContent = o.bairros.length + ' bairro' + (o.bairros.length === 1 ? '' : 's') + ' salvo' + (o.bairros.length === 1 ? '' : 's') + '.'; } catch (e) { $('#cSal').textContent = 'Erro – tente de novo'; $('#cMsg').textContent = 'Não salvou (' + ((e && (e.code || e.message)) || 'erro') + '). Confira a internet; se continuar, saia e entre de novo.'; } $('#cSal').disabled = false; };
 function mLocal(t) {
   const s = nm(t), r = { entregas: {}, ifood: null };
   const N = '(\\d+|' + Object.keys(NUM).join('|') + ')', val = x => parseFloat(String(x).replace(',', '.')) || NUM[x] || 0;
